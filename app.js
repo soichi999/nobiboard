@@ -52,11 +52,11 @@ const S = {
   tool: "pen",
   color: { pen: store.get("penColor", null), hl: store.get("hlColor", COLORS.hl[0][0]) },
   widthIdx: { pen: 1, hl: 1, eraser: 1 },
-  boards: [], bid: null, layout: null, strokes: new Map(), views: new Map(),
+  boards: [], bid: null, pg: -1, key: null, boardPg: new Map(), layout: null, strokes: new Map(), views: new Map(),
   view: { s: 1, x: 0, y: 0 },
   undo: [], redo: [],
   drawing: null, sel: null, lasso: null, erase: null, move: null,
-  penSeen: false, eraseMode: store.get("eraseMode", "part"), fingerMode: store.get("finger", "auto"), follow: store.get("follow", "on"),
+  penSeen: false, laserMode: store.get("laserMode", "trail"), eraseMode: store.get("eraseMode", "part"), fingerMode: store.get("finger", "auto"), follow: store.get("follow", "on"),
   members: {}, lastBd: {}, followBlockUntil: 0, pendingBd: null,
   imgs: new Map(), tplIndex: {}, lasers: {}, myLaser: null, cursors: {}, myCursor: null, cursorAt: 0, cursorN: 0,
   connected: false, everConnected: false,
@@ -192,35 +192,55 @@ function setPresence(extra) {
   if (extra) { if (S.presenceOn) update(r, extra); return; }
   onDisconnect(r).remove();
   S.presenceOn = true;
-  set(r, { n: S.name, r: S.role, bd: S.bid || "", pc: curColor(), at: serverTimestamp() });
+  set(r, { n: S.name, r: S.role, bd: S.bid || "", pg: S.pg, pc: curColor(), at: serverTimestamp() });
 }
 
 // ---------- ボード ----------
 const curBoard = () => S.boards.find((b) => b.id === S.bid);
 
+// 徹底基礎演習・PDF のボードは1ページずつ。書き込みもページごとに分ける（ink/{ボードID}_p{番号}）
+const isDoc = (b) => b && (b.kind === "tpl" || b.kind === "pdf");
+const keyOf = (bid, pg) => (pg >= 0 ? `${bid}_p${pg}` : bid);
 function gotoBoard(bid, opts = {}) {
-  if (!bid || bid === S.bid) return;
+  if (!bid) return;
+  const b = S.boards.find((x) => x.id === bid);
+  const doc = isDoc(b);
+  let pg = doc ? (opts.pg ?? S.boardPg.get(bid) ?? 0) : -1;
+  if (doc && S.layout && S.layout.id === bid) pg = Math.max(0, Math.min(S.layout.n - 1, pg));
+  if (bid === S.bid && pg === S.pg) return;
   endActiveTool(true);
   clearSel();
-  if (S.bid) S.views.set(S.bid, { ...S.view });
+  if (S.key) S.views.set(S.key, { ...S.view });
   for (const u of boardUnsubs) u();
   boardUnsubs = [];
   S.strokes.clear();
-  S.bid = bid;
-  store.set("lastBoard_" + S.room, bid);
-  S.layout = null;
-  const b = curBoard();
-  if (b && (b.kind === "tpl" || b.kind === "pdf")) loadLayout(b);
-  const r = rref(inkPath(bid));
+  const boardChanged = bid !== S.bid;
+  S.bid = bid; S.pg = pg; S.key = keyOf(bid, pg);
+  if (doc) S.boardPg.set(bid, pg);
+  if (boardChanged) {
+    store.set("lastBoard_" + S.room, bid);
+    S.layout = null;
+    if (doc) loadLayout(b);
+    if (S.role === "teacher" && shareMode === "a" && S.room) set(rref("share/mode"), "q");
+  }
+  const r = rref(inkPath(S.key));
   boardUnsubs.push(onChildAdded(r, onInk), onChildChanged(r, onInk), onChildRemoved(r, onInkRemoved));
   if (!opts.remote) S.followBlockUntil = performance.now() + 1200;
-  if (S.role === "teacher" && shareMode === "a" && S.room) set(rref("share/mode"), "q");
-  lastPgSent = null;
-  S.lastBd[S.uid] = bid;
-  const saved = S.views.get(bid);
+  S.lastBd[S.uid] = S.key;
+  const saved = S.views.get(S.key);
   if (saved) { Object.assign(S.view, saved); dirtyBase = dirtyLive = true; } else fitView();
-  renderBoardName(); renderBoardList(); syncMenu();
-  setPresence({ bd: bid });
+  renderBoardName(); renderBoardList(); syncMenu(); renderPageBar();
+  setPresence({ bd: bid, pg });
+}
+function gotoPage(pg) { if (S.bid) gotoBoard(S.bid, { pg }); }
+function renderPageBar() {
+  const bar = $("#pagebar"), b = curBoard();
+  if (!isDoc(b)) { bar.hidden = true; return; }
+  bar.hidden = false;
+  const n = S.layout && S.layout.id === S.bid ? S.layout.n : 0;
+  $("#pageNum").textContent = n ? `${S.pg + 1} / ${n}` : `${S.pg + 1}`;
+  $("#pagePrev").disabled = S.pg <= 0;
+  $("#pageNext").disabled = !!n && S.pg >= n - 1;
 }
 // 問題のページの並び（高さ）を読む。画像は見える所だけあとから読む
 function docBase(b) { return b.kind === "tpl" ? `templates/${b.src}` : rpath(`pdf/${b.id}`); }
@@ -228,11 +248,10 @@ async function loadLayout(b) {
   const base = docBase(b);
   const meta = (await get(ref(db, base + "/meta"))).val();
   if (S.bid !== b.id || !meta) return;
-  const hs = meta.hs || [], ys = [];
-  let y = 0;
-  for (const h of hs) { ys.push(y); y += h + GAP; }
-  S.layout = { base, hs, ys, total: y };
-  dirtyBase = true;
+  const hs = meta.hs || [];
+  S.layout = { id: b.id, base, hs, n: hs.length };
+  if (S.pg >= hs.length) gotoPage(hs.length - 1);
+  dirtyBase = true; renderPageBar();
 }
 function pageImage(base, i) {
   const key = base + "/" + i;
@@ -261,7 +280,10 @@ function deleteBoard(id) {
   if (S.boards.length < 2) return toast("最後の1枚は削除できません");
   if (!confirm(`「${b.name}」を削除しますか？\n書き込みも消え、元に戻せません。`)) return;
   S.undo = S.undo.filter((u) => u.bid !== id); S.redo = S.redo.filter((u) => u.bid !== id);
-  roomUpdate({ [`boards/${id}`]: null, [`ink/${id}`]: null, [`pdf/${id}`]: null });
+  const upd = { [`boards/${id}`]: null, [`ink/${id}`]: null, [`pdf/${id}`]: null };
+  const finish = (n) => { for (let i = 0; i < n; i++) upd[`ink/${id}_p${i}`] = null; roomUpdate(upd); };
+  if (isDoc(b)) get(ref(db, docBase(b) + "/meta")).then((m) => finish(((m.val() || {}).hs || []).length || 200)).catch(() => finish(200));
+  else finish(0);
   if (id === S.bid) { const other = S.boards.find((x) => x.id !== id); S.bid = null; gotoBoard(other.id); }
 }
 function stepBoard(d) {
@@ -309,13 +331,15 @@ function onMembers() {
   for (const [uid, m] of Object.entries(S.members)) {
     if (uid === S.uid) continue;
     // ボード合わせ（先生と生徒はいつも同じボードを見る）
-    if (m.bd && m.bd !== S.lastBd[uid]) {
+    const mk = m.bd ? keyOf(m.bd, typeof m.pg === "number" ? m.pg : -1) : null;
+    if (mk && mk !== S.lastBd[uid]) {
       const first = S.lastBd[uid] === undefined;
-      S.lastBd[uid] = m.bd;
+      S.lastBd[uid] = mk;
       const okFirst = !first || S.role === "student";
-      if (S.follow === "on" && okFirst && m.bd !== S.bid && now > S.followBlockUntil) {
-        if (S.boards.find((b) => b.id === m.bd)) gotoBoard(m.bd, { remote: true });
-        else S.pendingBd = m.bd;
+      if (S.follow === "on" && okFirst && mk !== S.key && now > S.followBlockUntil) {
+        const pg = typeof m.pg === "number" && m.pg >= 0 ? m.pg : undefined;
+        if (S.boards.find((b) => b.id === m.bd)) gotoBoard(m.bd, { remote: true, pg });
+        else { S.pendingBd = m.bd; if (pg !== undefined) S.boardPg.set(m.bd, pg); }
       }
     }
     // カーソル
@@ -328,8 +352,11 @@ function onMembers() {
     if (m.lzn && m.lzn !== (S.lasers[uid] && S.lasers[uid].n)) {
       const L = S.lasers[uid] || (S.lasers[uid] = { n: 0, strokes: [], last: 0 });
       L.n = m.lzn;
-      const [bd, body] = String(m.lz || "").split("|");
-      if (bd === S.bid && body) {
+      const parts = String(m.lz || "").split("|");
+      const bd = parts[0], mode = parts.length > 2 ? parts[1] : "trail", body = parts[parts.length - 1];
+      L.mode = mode;
+      if (bd === S.key && body) {
+        if (mode === "dot") L.strokes = [];
         if (body.startsWith("!") || !L.strokes.length) L.strokes.push([]);
         const cur = L.strokes[L.strokes.length - 1];
         for (const t of body.replace(/^!/, "").split(";")) { const a = t.split(","); if (a.length === 2) cur.push([+a[0], +a[1]]); }
@@ -347,11 +374,12 @@ function renderMembers() {
   for (const [uid, m] of Object.entries(S.members)) {
     if (uid === S.uid) continue;
     const el = document.createElement("button");
-    el.className = "av" + (m.bd && m.bd !== S.bid ? " away" : "");
+    const away = m.bd && (m.bd !== S.bid || (typeof m.pg === "number" && m.pg !== S.pg));
+    el.className = "av" + (away ? " away" : "");
     el.textContent = (m.n || "?").slice(0, 1);
     el.style.borderColor = ROLE_COLOR[m.r] || "#888";
     el.style.setProperty("--pc", m.pc || "#1f2328");
-    const label = `${m.n}${m.bd && m.bd !== S.bid ? "（別のボード）" : ""}`;
+    const label = `${m.n}${away ? "（別のページ）" : ""}`;
     el.title = label; el.setAttribute("aria-label", label);
     el.onclick = () => toast(label, 1500);
     box.appendChild(el);
@@ -490,21 +518,20 @@ function drawBackground(c, rect) {
     }
     return;
   }
-  // 問題のページ（縦に並べる）。見えている所だけ画像を読む
-  const L = S.layout; if (!L) return;
-  const pad = (y1 - y0) * 0.6;
-  for (let i = 0; i < L.hs.length; i++) {
-    const py = L.ys[i], ph = L.hs[i];
-    if (py > y1 + pad || py + ph < y0 - pad) continue;
-    c.save();
-    c.shadowColor = "rgba(0,0,0,.16)"; c.shadowBlur = 10 * dpr; c.shadowOffsetY = 2 * dpr;
-    c.fillStyle = "#fff"; c.fillRect(0, py, W, ph);
-    c.restore();
-    c.strokeStyle = "#e2e0da"; c.lineWidth = 1 / s; c.strokeRect(0, py, W, ph);
-    const img = pageImage(L.base, i);
-    if (img) c.drawImage(img, 0, py, W, ph);
-    else { c.fillStyle = "#b8b6ae"; c.font = `${16 / Math.max(s, 0.3)}px sans-serif`; c.fillText("読み込み中…", 40, py + 60); }
-  }
+  // 問題のページ（1ページずつ）。まわりの余白にも書ける
+  const L = S.layout; if (!L || L.id !== S.bid) return;
+  const i = S.pg, ph = L.hs[i] || 1414;
+  c.save();
+  c.shadowColor = "rgba(0,0,0,.16)"; c.shadowBlur = 10 * dpr; c.shadowOffsetY = 2 * dpr;
+  c.fillStyle = "#fff"; c.fillRect(0, 0, W, ph);
+  c.restore();
+  c.strokeStyle = "#e2e0da"; c.lineWidth = 1 / s; c.strokeRect(0, 0, W, ph);
+  const img = pageImage(L.base, i);
+  if (img) c.drawImage(img, 0, 0, W, ph);
+  else { c.fillStyle = "#b8b6ae"; c.font = `${16 / Math.max(s, 0.3)}px sans-serif`; c.fillText("読み込み中…", 40, 60); }
+  // となりのページを先に読んでおく
+  if (i + 1 < L.n) pageImage(L.base, i + 1);
+  if (i > 0) pageImage(L.base, i - 1);
 }
 function drawInkAll(ctx, skip) {
   // 蛍光ペンを下に、ペンを上に
@@ -525,20 +552,6 @@ function drawBase() {
   drawInkAll(c, S.move ? S.sel.ids : null);
 }
 
-// 問題のボードで、今どのページを見ているか（画面のまん中）を送る。授業の画面共有ページが合わせる
-let lastPgSent = null;
-function sendPageIndex() {
-  const L = S.layout;
-  let pg = -1;
-  if (L && L.hs.length) {
-    const cy = (vh / 2 - S.view.y) / S.view.s;
-    pg = 0;
-    for (let i = 0; i < L.ys.length; i++) if (L.ys[i] <= cy) pg = i;
-  }
-  if (pg === lastPgSent) return;
-  lastPgSent = pg;
-  setPresence({ pg });
-}
 // 先生だけ：授業の画面共有ページに「問題」と「解答・解説」のどちらを映すか
 let shareMode = "q";
 function renderShareBtn() {
@@ -553,31 +566,50 @@ function toggleShareMode() {
   set(rref("share/mode"), shareMode === "a" ? "q" : "a");
 }
 
-// 消えるペン：書いている間は光る線が残り、手を止めて少しすると全体がふっと消える
-const LASER_HOLD = 1300, LASER_FADE = 500;
+// 消えるペン（GoodNotes のレーザーポインターに合わせる）
+// 「線」：赤く光る線が残り、ペンを離して約1秒で消える。「点」：ペン先に赤く光る点だけ出る
+const LASER_HOLD = 650, LASER_FADE = 350;
+function laserPath(pts) {
+  const path = new Path2D();
+  path.moveTo(pts[0][0], pts[0][1]);
+  if (pts.length === 1) path.lineTo(pts[0][0] + 0.01, pts[0][1]);
+  for (let i = 1; i < pts.length; i++) {
+    if (i < pts.length - 1) path.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2);
+    else path.lineTo(pts[i][0], pts[i][1]);
+  }
+  return path;
+}
+function laserDot(c, p, s) {
+  c.shadowColor = "rgba(255,0,0,.95)"; c.shadowBlur = 18 * dpr;
+  c.fillStyle = "rgba(255,30,30,.55)"; c.beginPath(); c.arc(p[0], p[1], 9 / s, 0, Math.PI * 2); c.fill();
+  c.shadowBlur = 8 * dpr;
+  c.fillStyle = "#ff1f1f"; c.beginPath(); c.arc(p[0], p[1], 5.5 / s, 0, Math.PI * 2); c.fill();
+  c.shadowBlur = 0;
+  c.fillStyle = "rgba(255,240,240,.95)"; c.beginPath(); c.arc(p[0], p[1], 2.2 / s, 0, Math.PI * 2); c.fill();
+}
 function drawLaser(c, L, now, holding) {
   if (!L || !L.strokes.length) return false;
   const age = holding ? 0 : now - L.last;
   if (age > LASER_HOLD + LASER_FADE) { L.strokes = []; return false; }
   const a = age < LASER_HOLD ? 1 : 1 - (age - LASER_HOLD) / LASER_FADE;
-  const s = S.view.s;
+  const s = S.view.s, live = holding || now - L.last < 150;
   c.save();
   c.globalAlpha = a; c.lineCap = "round"; c.lineJoin = "round";
-  for (const pts of L.strokes) {
-    if (!pts.length) continue;
-    const path = new Path2D();
-    path.moveTo(pts[0][0], pts[0][1]);
-    if (pts.length === 1) path.lineTo(pts[0][0] + 0.01, pts[0][1]);
-    for (let i = 1; i < pts.length; i++) {
-      if (i < pts.length - 1) path.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2);
-      else path.lineTo(pts[i][0], pts[i][1]);
+  const lastStroke = L.strokes[L.strokes.length - 1];
+  if (L.mode !== "dot") {
+    for (const pts of L.strokes) {
+      if (!pts.length) continue;
+      const path = laserPath(pts);
+      c.shadowColor = "rgba(255,0,0,.9)"; c.shadowBlur = 16 * dpr;
+      c.strokeStyle = "rgba(255,30,30,.35)"; c.lineWidth = 9 / s; c.stroke(path);
+      c.shadowBlur = 6 * dpr;
+      c.strokeStyle = "#ff1f1f"; c.lineWidth = 4 / s; c.stroke(path);
+      c.shadowBlur = 0;
+      c.strokeStyle = "rgba(255,225,225,.9)"; c.lineWidth = 1.2 / s; c.stroke(path);
     }
-    c.shadowColor = "rgba(255,45,85,.9)"; c.shadowBlur = 14 * dpr;
-    c.strokeStyle = "rgba(255,45,85,.45)"; c.lineWidth = 11 / s; c.stroke(path);
-    c.shadowBlur = 0;
-    c.strokeStyle = "#ff2d55"; c.lineWidth = 5 / s; c.stroke(path);
-    c.strokeStyle = "rgba(255,235,240,.95)"; c.lineWidth = 1.8 / s; c.stroke(path);
   }
+  // ペン先の光る点（書いている間・点のとき）
+  if (lastStroke && lastStroke.length && (live || L.mode === "dot")) laserDot(c, lastStroke[lastStroke.length - 1], s);
   c.restore();
   return true;
 }
@@ -639,7 +671,7 @@ function frame() {
   if (S.drawing && now - lastFlush >= FLUSH_MS) { flushStroke(false); lastFlush = now; }
   if (S.myLaser && S.myLaser.pending.length) flushLaser();
   if (S.myCursor && now - S.cursorAt >= CURSOR_MS) flushCursor();
-  if (dirtyBase) { dirtyBase = false; drawBase(); sendPageIndex(); }
+  if (dirtyBase) { dirtyBase = false; drawBase(); }
   if (dirtyLive || liveAnim) { dirtyLive = false; liveAnim = drawLive(); }
   if (S.sel) placeSelMenu();
 }
@@ -649,11 +681,11 @@ function pressureOf(e) { return e.pointerType === "pen" ? (e.pressure > 0 ? e.pr
 
 function beginStroke(e) {
   const k = S.tool;
-  const id = push(rref(inkPath(S.bid))).key;
+  const id = push(rref(inkPath(S.key))).key;
   const s = { id, u: S.uid, k, c: S.color[k], w: WIDTHS[k][S.widthIdx[k]], pr: e.pointerType === "pen", v: 0,
     d: false, pts: [], keys: 0, local: true };
   S.strokes.set(id, s);
-  S.drawing = { s, bid: S.bid, sent: 0, seq: 0, created: false, pred: [], snapped: false, holdAt: performance.now(), holdPos: [e.clientX, e.clientY] };
+  S.drawing = { s, key: S.key, bid: S.bid, pg: S.pg, sent: 0, seq: 0, created: false, pred: [], snapped: false, holdAt: performance.now(), holdPos: [e.clientX, e.clientY] };
   addPoints(e);
   flushStroke(false); // 最初の点はすぐ送る
   lastFlush = performance.now();
@@ -692,21 +724,21 @@ function flushStroke(final, D = S.drawing) {
   if (final) upd.d = true;
   if (!Object.keys(upd).length) return;
   if (DEBUG) dbg.sent.push({ id: s.id, n: D.sent, d: !!final, t: Date.now() });
-  update(rref(inkPath(D.bid, s.id)), upd);
+  update(rref(inkPath(D.key, s.id)), upd);
 }
 function endStroke(cancel) {
   const D = S.drawing; if (!D) return;
   S.drawing = null;
   if (cancel) {
     S.strokes.delete(D.s.id);
-    if (D.created) set(rref(inkPath(D.bid, D.s.id)), null);
+    if (D.created) set(rref(inkPath(D.key, D.s.id)), null);
     dirtyLive = true;
     return;
   }
   D.pred = [];
   flushStroke(true, D);
   D.s.d = true;
-  pushUndo({ t: "add", bid: D.bid, items: [{ id: D.s.id, data: toData(D.s) }] });
+  pushUndo({ t: "add", key: D.key, bid: D.bid, pg: D.pg, items: [{ id: D.s.id, data: toData(D.s) }] });
   dirtyBase = dirtyLive = true;
 }
 
@@ -832,18 +864,18 @@ function eraseAlong(a, b) {
     const keep = pts.map((p) => distSeg(p[0], p[1], a[0], a[1], b[0], b[1]) > reach);
     if (keep.every(Boolean)) continue;
     if (E.added.has(s.id)) E.added.delete(s.id); else E.orig.set(s.id, toData(s));
-    upd[inkPath(S.bid, s.id)] = null;
+    upd[inkPath(S.key, s.id)] = null;
     S.strokes.delete(s.id);
     if (E.whole) continue;
     let run = [];
     const flush = () => {
       if (run.length >= 2) {
-        const id = push(rref(inkPath(S.bid))).key;
+        const id = push(rref(inkPath(S.key))).key;
         const piece = { id, u: s.u, k: s.k, c: s.c, w: s.w, pr: s.pr, v: 0, d: true, pts: run, keys: 1, local: true };
         S.strokes.set(id, piece);
         const data = toData(piece);
         E.added.set(id, data);
-        upd[inkPath(S.bid, id)] = data;
+        upd[inkPath(S.key, id)] = data;
       }
       run = [];
     };
@@ -857,7 +889,7 @@ function endErase() {
   const items = [];
   for (const [id, data] of E.orig) items.push({ id, before: data, after: E.added.get(id) || null });
   for (const [id, data] of E.added) if (!E.orig.has(id)) items.push({ id, before: null, after: data });
-  if (items.length) pushUndo({ t: "multi", bid: S.bid, items });
+  if (items.length) pushUndo({ t: "multi", key: S.key, bid: S.bid, pg: S.pg, items });
 }
 
 // ---------- なげなわ ----------
@@ -912,32 +944,32 @@ function endMove() {
     const before = toData(s);
     const after = toData(s, s.pts.map((p) => [p[0] + M.dx, p[1] + M.dy, p[2]]), (s.v || 0) + 1);
     items.push({ id, before, after });
-    upd[inkPath(S.bid, id)] = after;
+    upd[inkPath(S.key, id)] = after;
   }
   roomUpdate(upd);
-  pushUndo({ t: "multi", bid: S.bid, items });
+  pushUndo({ t: "multi", key: S.key, bid: S.bid, pg: S.pg, items });
   S.sel.bb = selBox(S.sel.ids);
   dirtyBase = dirtyLive = true;
 }
 function selDelete() {
   if (!S.sel) return;
   const upd = {}, items = [];
-  for (const id of S.sel.ids) { const s = S.strokes.get(id); if (!s) continue; items.push({ id, before: toData(s), after: null }); upd[inkPath(S.bid, id)] = null; }
+  for (const id of S.sel.ids) { const s = S.strokes.get(id); if (!s) continue; items.push({ id, before: toData(s), after: null }); upd[inkPath(S.key, id)] = null; }
   clearSel();
   roomUpdate(upd);
-  pushUndo({ t: "multi", bid: S.bid, items });
+  pushUndo({ t: "multi", key: S.key, bid: S.bid, pg: S.pg, items });
 }
 function selDuplicate() {
   if (!S.sel) return;
   const upd = {}, items = [], ids = new Set();
   for (const id of S.sel.ids) {
     const s = S.strokes.get(id); if (!s) continue;
-    const nid = push(rref(inkPath(S.bid))).key;
+    const nid = push(rref(inkPath(S.key))).key;
     const data = toData({ ...s, u: S.uid }, s.pts.map((p) => [p[0] + 20, p[1] + 20, p[2]]), 0);
-    upd[inkPath(S.bid, nid)] = data; items.push({ id: nid, before: null, after: data }); ids.add(nid);
+    upd[inkPath(S.key, nid)] = data; items.push({ id: nid, before: null, after: data }); ids.add(nid);
   }
   roomUpdate(upd);
-  pushUndo({ t: "multi", bid: S.bid, items });
+  pushUndo({ t: "multi", key: S.key, bid: S.bid, pg: S.pg, items });
   setSel(ids);
 }
 
@@ -946,11 +978,11 @@ function pushUndo(en) { S.undo.push(en); if (S.undo.length > 200) S.undo.shift()
 function applyEntry(en, dir) {
   const upd = {};
   for (const it of en.items) {
-    const p = inkPath(en.bid, it.id);
+    const p = inkPath(en.key || en.bid, it.id);
     if (en.t === "add") upd[p] = dir === "undo" ? null : it.data;
     else upd[p] = dir === "undo" ? it.before : it.after;
   }
-  if (en.bid !== S.bid && S.boards.find((b) => b.id === en.bid)) gotoBoard(en.bid);
+  if ((en.key || en.bid) !== S.key && S.boards.find((b) => b.id === en.bid)) gotoBoard(en.bid, { pg: en.pg });
   roomUpdate(upd);
 }
 function undo() {
@@ -967,6 +999,8 @@ function redo() {
 // ---------- 消えるペン（送る） ----------
 function laserAdd(p, startNew) {
   const L = S.myLaser || (S.myLaser = { n: 0, strokes: [], last: 0, pending: [], start: false });
+  L.mode = S.laserMode;
+  if (L.mode === "dot") { L.strokes = []; L.pending = []; startNew = true; }
   if (startNew || !L.strokes.length) { L.strokes.push([]); L.start = true; }
   L.strokes[L.strokes.length - 1].push(p);
   L.last = performance.now();
@@ -977,7 +1011,7 @@ function flushLaser() {
   const L = S.myLaser;
   const body = (L.start ? "!" : "") + L.pending.map((p) => `${r1(p[0])},${r1(p[1])}`).join(";");
   L.pending = []; L.start = false; L.at = performance.now();
-  setPresence({ lz: `${S.bid}|${body}`, lzn: ++L.n });
+  setPresence({ lz: `${S.key}|${L.mode || "trail"}|${body}`, lzn: ++L.n });
 }
 
 // ---------- 相手のカーソルと名前 ----------
@@ -992,7 +1026,7 @@ function flushCursor() {
   const p = S.myCursor; S.myCursor = null;
   if (!p) return;
   S.cursorAt = performance.now();
-  setPresence({ cx: r1(p[0]), cy: r1(p[1]), cb: S.bid, cn: ++S.cursorN });
+  setPresence({ cx: r1(p[0]), cy: r1(p[1]), cb: S.key, cn: ++S.cursorN });
 }
 function drawCursors(c, now) {
   let anim = false;
@@ -1002,7 +1036,7 @@ function drawCursors(c, now) {
   c.textBaseline = "middle";
   for (const [uid, k] of Object.entries(S.cursors)) {
     const m = S.members[uid];
-    if (!m || uid === S.uid || k.bd !== S.bid || k.x == null) continue;
+    if (!m || uid === S.uid || k.bd !== S.key || k.x == null) continue;
     const age = now - k.t;
     if (age > 3000) continue;
     anim = true;
@@ -1180,8 +1214,8 @@ document.addEventListener("keydown", (e) => {
   const t = { p: "pen", h: "hl", e: "eraser", l: "lasso", k: "laser" }[e.key.toLowerCase()];
   if (t) setTool(t);
   if ((e.key === "Backspace" || e.key === "Delete") && S.sel) selDelete();
-  if (e.key === "PageDown") stepBoard(1);
-  if (e.key === "PageUp") stepBoard(-1);
+  if (e.key === "PageDown" || e.key === "ArrowRight") { if (isDoc(curBoard())) gotoPage(S.pg + 1); }
+  if (e.key === "PageUp" || e.key === "ArrowLeft") { if (isDoc(curBoard())) gotoPage(S.pg - 1); }
 });
 document.addEventListener("keyup", (e) => { if (e.key === " ") spaceDown = false; });
 
@@ -1241,6 +1275,17 @@ function renderToolbar() {
       wbox.appendChild(b);
     });
   }
+  if (S.tool === "laser") {
+    wbox.style.display = "";
+    for (const [v, label] of [["trail", "線"], ["dot", "点"]]) {
+      const b = document.createElement("button");
+      b.className = "em" + (S.laserMode === v ? " on" : "");
+      b.textContent = label;
+      b.title = v === "trail" ? "光る線が残り、少しすると消える" : "ペン先に光る点だけ出す";
+      b.onclick = () => { S.laserMode = v; store.set("laserMode", v); renderToolbar(); };
+      wbox.appendChild(b);
+    }
+  }
   if (S.tool === "eraser") {
     for (const [v, label] of [["part", "部分"], ["whole", "線ごと"]]) {
       const b = document.createElement("button");
@@ -1269,6 +1314,7 @@ function closePops() {
 function syncMenu() {
   const b = curBoard();
   $("#bgRow").style.display = b && b.kind === "free" ? "" : "none";
+  $("[data-act=clearBoard]").textContent = isDoc(b) ? "このページの書き込みを全部消す" : "このボードの書き込みを全部消す";
   const vals = { bg: b ? b.bg || "grid" : "", finger: S.fingerMode, follow: S.follow };
   for (const seg of document.querySelectorAll(".seg")) {
     for (const x of seg.children) x.classList.toggle("on", x.dataset.v === vals[seg.dataset.seg]);
@@ -1300,6 +1346,8 @@ const actions = {
   fit: () => { closePops(); fitView(); },
   addPdf: () => { closePops(); pickNoRed = false; $("#file").click(); },
   shareMode: toggleShareMode,
+  prevPage: () => gotoPage(S.pg - 1),
+  nextPage: () => { const n = S.layout ? S.layout.n : 1; if (S.pg < n - 1) gotoPage(S.pg + 1); },
   shareLink: async () => {
     closePops();
     const url = `${location.origin}${location.pathname.replace(/[^/]*$/, "")}share.html?s=${encodeURIComponent(S.room)}`;
@@ -1311,9 +1359,9 @@ const actions = {
     closePops();
     const items = [...S.strokes.values()].filter((s) => s.d).map((s) => ({ id: s.id, before: toData(s), after: null }));
     if (!items.length || !confirm("このボードの書き込みを全部消しますか？（元に戻すで戻せます）")) return;
-    const upd = {}; for (const it of items) upd[inkPath(S.bid, it.id)] = null;
+    const upd = {}; for (const it of items) upd[inkPath(S.key, it.id)] = null;
     roomUpdate(upd);
-    pushUndo({ t: "multi", bid: S.bid, items });
+    pushUndo({ t: "multi", key: S.key, bid: S.bid, pg: S.pg, items });
   },
 };
 document.addEventListener("click", (e) => {
@@ -1468,7 +1516,7 @@ function watchConnection() {
 let authReady;
 function main() {
   initFirebase();
-  if (DEBUG) Object.assign(window.__nb, { offline: () => goOffline(db), online: () => goOnline(db), undo, redo, setTool, gotoBoard, addBoard, deleteBoard, importDoc, uploadTemplate, roomUpdate, renderNow: () => { drawBase(); drawLive(); sendPageIndex(); }, trySnap, recognize });
+  if (DEBUG) Object.assign(window.__nb, { offline: () => goOffline(db), online: () => goOnline(db), undo, redo, setTool, gotoBoard, addBoard, deleteBoard, importDoc, uploadTemplate, roomUpdate, renderNow: () => { drawBase(); drawLive(); }, gotoPage, trySnap, recognize });
   // 同じ端末の2つのウィンドウでも別の人として数えるため、ログインIDとは別に開くたびの ID を使う
   S.uid = randId(10) + Date.now().toString(36);
   authReady = signInAnonymously(auth);

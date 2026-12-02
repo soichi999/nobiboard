@@ -46,7 +46,7 @@ button { font: inherit; color: inherit; }
 .wd.on { background: #dfe8ff; }
 .wd.on i { background: var(--accent); }
 .em { height: 32px; padding: 0 10px; border: 1px solid var(--line); background: #fff; font-size: 13px; cursor: pointer; margin-left: -1px; }
-.em:nth-of-type(4) { border-radius: 9px 0 0 9px; margin-left: 6px; }
+.em:first-child, .wd + .em { border-radius: 9px 0 0 9px; margin-left: 6px; }
 .em:last-child { border-radius: 0 9px 9px 0; }
 .em.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 
@@ -183,3 +183,9 @@ button { font: inherit; color: inherit; }
 .share-btn[hidden] { display: none; }
 .share-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .share-btn.on { background: #fff1e6; border-color: #ff4b00; color: #c43a00; }
+
+/* 問題のボードのページ送り（下のまん中） */
+#pagebar { position: fixed; z-index: 4; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 10px);
+  display: flex; align-items: center; gap: 2px; padding: 3px 6px; border-radius: 99px; background: rgba(246,246,244,.95); border: 1px solid var(--line); box-shadow: 0 2px 10px rgba(0,0,0,.08); }
+#pagebar[hidden] { display: none; }
+#pageNum { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; font-size: 14px; }
