@@ -1,0 +1,15 @@
+{
+  "rules": {
+    "boards": {
+      "$bid": {
+        ".read": "auth != null && $bid.matches(/^[A-Z2-9]{8}$/)",
+        ".write": "auth != null && $bid.matches(/^[A-Z2-9]{8}$/)",
+        "img": {
+          "$pid": {
+            ".validate": "newData.isString() && newData.val().length < 1500000"
+          }
+        }
+      }
+    }
+  }
+}
