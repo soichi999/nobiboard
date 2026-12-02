@@ -1481,6 +1481,7 @@ function closePops() {
 function syncMenu() {
   const b = curBoard();
   $("#bgRow").style.display = b && b.kind === "free" ? "" : "none";
+  $("#shareRow").style.display = S.role === "teacher" ? "" : "none"; // 画面共有は先生だけ
   $("[data-act=clearBoard]").textContent = isDoc(b) ? "このページの書き込みを全部消す" : "このボードの書き込みを全部消す";
   const vals = { bg: b ? b.bg || "grid" : "", finger: S.fingerMode, follow: S.follow, scribble: S.scribble };
   for (const seg of document.querySelectorAll(".seg")) {
@@ -1521,6 +1522,7 @@ const actions = {
   nextPage: () => { const n = S.layout ? S.layout.n : 1; if (S.pg < n - 1) gotoPage(S.pg + 1); },
   shareLink: async () => {
     closePops();
+    if (S.role !== "teacher") return;
     const url = `${location.origin}${location.pathname.replace(/[^/]*$/, "")}share.html?s=${encodeURIComponent(S.room)}`;
     try { await navigator.clipboard.writeText(url); toast("画面共有ページのリンクをコピーしました（Zoom の PC で開いてください）", 3000); }
     catch { prompt("Zoom の PC でこのページを開いて、画面共有してください", url); }

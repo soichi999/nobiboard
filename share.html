@@ -27,7 +27,38 @@
   #dot { width: 10px; height: 10px; border-radius: 50%; background: #f6aa00; flex: none; }
   #dot.ok { background: #03af7a; }
   @media (max-width: 760px) { #page { display: none; } header { gap: 6px; } }
+  /* 解説のとき：左に問題（A4）、右に問題ごとの詳しい解説 */
+  main.split { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: start; justify-content: stretch; }
+  main.split > img { max-height: calc(100vh - 80px); max-width: 50vw; }
+  #kai { background: #fff; border-radius: 12px; box-shadow: 0 2px 14px rgba(0,0,0,.12); height: calc(100vh - 80px);
+    display: flex; flex-direction: column; min-width: 0; }
+  #kai .tabs { display: flex; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; align-items: center; }
+  #kai .tabs button { padding: 6px 14px; font-weight: 700; }
+  #kai .tabs button.on { background: var(--ans); border-color: var(--ans); color: #fff; }
+  #kai .tabs .sp { flex: 1; }
+  #kai .tabs .nav { font-weight: 400; padding: 6px 10px; }
+  #kai .body { overflow: auto; padding: 14px 22px 40px; font-size: 19px; line-height: 1.8; }
+  #kai .body h2 { font-size: 22px; margin: 4px 0 10px; }
+  #kai .body h2 small { color: var(--sub); font-weight: 400; margin-left: 8px; font-size: 17px; }
+  #kai .body h3 { font-size: 19px; margin: 22px 0 6px; padding: 2px 0 2px 10px; border-left: 5px solid var(--accent); }
+  #kai .body p { margin: 4px 0; }
+  #kai .body .dm { margin: 6px 0; overflow-x: auto; overflow-y: hidden; }
+  #kai .body .ans, #kai .body .pt, #kai .body .nt { margin: 10px 0; padding: 8px 14px; border-radius: 10px; }
+  #kai .body .ans { border: 2px solid var(--ans); color: var(--ans); font-weight: 700; }
+  #kai .body .pt { background: #fff5d6; }
+  #kai .body .nt { background: #fdeceb; }
+  #kai .body .lb { display: inline-block; font-size: 14px; font-weight: 700; padding: 1px 8px; border-radius: 99px; margin-right: 10px; vertical-align: 2px; }
+  #kai .body .ans > .lb { background: var(--ans); color: #fff; }
+  #kai .body .pt > .lb { background: #b98a00; color: #fff; }
+  #kai .body .nt > .lb { background: #b8372b; color: #fff; }
+  #kai .body .fig { margin: 10px 0; }
+  #kai .body .fig svg { width: min(100%, 440px); height: auto; display: block; background: #fff; }
+  #kai .empty { color: var(--sub); padding: 30px; }
+  @media (max-width: 900px) { main.split { grid-template-columns: 1fr; } main.split > img { max-width: 100%; max-height: none; } #kai { height: auto; } }
 </style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 </head>
 <body>
 <header>
