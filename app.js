@@ -1686,7 +1686,8 @@ document.addEventListener("click", (e) => {
 // ---------- PDF・画像を読み込む ----------
 // 画像を JPEG にして小さくする（データベースに入れるので 1.3MB 未満に）
 function toJpeg(src, w, h) {
-  let mw = 1600, q = 0.82, url = "";
+  // 問題のページはくっきり見せたいので、大きめ・高画質で保存する（色むらを減らす）
+  let mw = 2000, q = 0.93, url = "";
   for (let i = 0; i < 6; i++) {
     const k = Math.min(1, mw / w);
     const c = document.createElement("canvas");
@@ -1696,7 +1697,7 @@ function toJpeg(src, w, h) {
     url = c.toDataURL("image/jpeg", q);
     c.width = c.height = 0;
     if (url.length < 1_300_000) break;
-    mw *= 0.8; q -= 0.08;
+    if (q > 0.85) q -= 0.04; else mw *= 0.85;
   }
   return url;
 }
@@ -1731,7 +1732,7 @@ async function renderDoc(file, opt, onPage) {
     for (let k = 0; k < n; k++) {
       const page = await doc.getPage(k + 1);
       const vp0 = page.getViewport({ scale: 1 });
-      const vp = page.getViewport({ scale: Math.min(1600 / vp0.width, 9600 / vp0.height, 4) });
+      const vp = page.getViewport({ scale: Math.min(2000 / vp0.width, 12000 / vp0.height, 4) });
       const c = document.createElement("canvas");
       c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
       const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
