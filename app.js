@@ -1303,20 +1303,21 @@ function drawCursors(c, now) {
     anim = true;
     c.globalAlpha = age < 2000 ? 1 : 1 - (age - 2000) / 1000;
     const [x, y] = toScreen(k.x, k.y), col = ROLE_COLOR[m.r] || "#555";
-    // 地図の位置マークの形（先が相手のペン先の位置）
-    const R = 9, hy = y - 20; // 丸い頭の中心
-    const a = Math.asin(R / (y - hy)); // 先から頭の円に引いた接線の角度
-    c.fillStyle = col; c.strokeStyle = "#fff"; c.lineWidth = 2;
+    // マウスの矢印の形（先が相手のペン先の位置）。役割の色で塗り、白いふち＋うすい影
+    c.save();
+    c.translate(x, y); c.scale(1.35, 1.35);
+    c.shadowColor = "rgba(0,0,0,.28)"; c.shadowBlur = 4; c.shadowOffsetY = 1;
     c.beginPath();
-    c.moveTo(x, y);
-    c.arc(x, hy, R, Math.PI - a, a, false); // 左下の接点 → 上 → 右下の接点
-    c.closePath(); c.fill(); c.stroke();
-    c.fillStyle = "#fff"; c.beginPath(); c.arc(x, hy, 3.5, 0, Math.PI * 2); c.fill();
-    // 名前の札
+    c.moveTo(0, 0); c.lineTo(0, 17); c.lineTo(4.2, 13); c.lineTo(7.2, 19.6); c.lineTo(10, 18.4); c.lineTo(7.1, 12); c.lineTo(12.6, 12); c.closePath();
+    c.fillStyle = col; c.fill();
+    c.shadowColor = "transparent";
+    c.strokeStyle = "#fff"; c.lineWidth = 1.6; c.lineJoin = "round"; c.stroke();
+    c.restore();
+    // 名前の札（矢印の右下）
     const label = m.n || (m.r === "teacher" ? "先生" : "生徒");
-    const tw = c.measureText(label).width, bx = x + R + 4, by = hy;
-    c.fillStyle = col; c.beginPath(); c.roundRect(bx, by - 10, tw + 16, 20, 10); c.fill();
-    c.fillStyle = "#fff"; c.fillText(label, bx + 8, by + 0.5);
+    const tw = c.measureText(label).width, bx = x + 17, by = y + 31;
+    c.fillStyle = col; c.beginPath(); c.roundRect(bx, by - 10, tw + 14, 20, 6); c.fill();
+    c.fillStyle = "#fff"; c.fillText(label, bx + 7, by + 0.5);
   }
   c.restore();
   return anim;
