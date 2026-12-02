@@ -25,7 +25,51 @@ if (EMU) {
 
 const st = { boards: {}, who: {}, mode: "q", follow: true, bd: null, pg: 0, meta: new Map(), urls: new Map(), shown: "", keys: "", ki: 0 };
 
-function msg(t) { $("#main").innerHTML = `<div id="msg"></div>`; $("#msg").textContent = t; st.shown = ""; }
+function msg(t) { $("#main").innerHTML = `<div id="msg"></div>`; $("#msg").textContent = t; st.shown = ""; setInk(null); }
+
+// ---------- 2人の書き込みを、問題の画像の上に重ねて出す ----------
+let inkKey = null, inkOff = null, inkVal = {};
+function setInk(key) {
+  if (key === inkKey) return;
+  if (inkOff) inkOff();
+  inkOff = null; inkKey = key; inkVal = {};
+  if (key) inkOff = onValue(ref(db, `rooms/${room}/ink/${key}`), (sn) => { inkVal = sn.val() || {}; drawInk(); });
+  drawInk();
+}
+function decodePts(p) {
+  const out = [];
+  for (const k of Object.keys(p || {}).sort()) for (const t of String(p[k]).split(";")) { const a = t.split(","); if (a.length >= 2) out.push([+a[0], +a[1]]); }
+  return out;
+}
+function drawInk() {
+  const main = $("#main"), img = main.querySelector(":scope > img");
+  let cv = main.querySelector("#inkc");
+  if (!img || !img.complete || !img.clientWidth) { if (cv) cv.remove(); return; }
+  if (!cv) { cv = document.createElement("canvas"); cv.id = "inkc"; main.appendChild(cv); }
+  const dpr = window.devicePixelRatio || 1, w = img.clientWidth, h = img.clientHeight;
+  Object.assign(cv.style, { position: "absolute", left: img.offsetLeft + "px", top: img.offsetTop + "px", width: w + "px", height: h + "px", pointerEvents: "none" });
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  const c = cv.getContext("2d"), k = w / 1000; // 紙の座標は横 1000
+  c.setTransform(dpr * k, 0, 0, dpr * k, 0, 0);
+  c.lineCap = "round"; c.lineJoin = "round";
+  const list = Object.values(inkVal).filter((v) => v && v.k);
+  for (const pass of ["hl", "pen"]) for (const v of list) {
+    if (v.k !== pass) continue;
+    const pts = decodePts(v.p); if (!pts.length) continue;
+    c.globalAlpha = v.k === "hl" ? 0.38 : 1;
+    c.strokeStyle = c.fillStyle = v.c || "#1f2328";
+    c.lineWidth = v.k === "hl" ? v.w : v.w * 0.9;
+    if (pts.length === 1) { c.beginPath(); c.arc(pts[0][0], pts[0][1], c.lineWidth / 2, 0, Math.PI * 2); c.fill(); continue; }
+    c.beginPath(); c.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) {
+      if (!v.sh && i < pts.length - 1) c.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2);
+      else c.lineTo(pts[i][0], pts[i][1]);
+    }
+    c.stroke();
+  }
+  c.globalAlpha = 1;
+}
+window.addEventListener("resize", drawInk);
 
 // 先生（いなければ生徒）が今見ているボードとページ
 function leader() {
@@ -90,10 +134,12 @@ async function render() {
     main.innerHTML = "";
     const img = new Image(); img.src = url; img.alt = `${b.name} ${imgPg + 1}ページ`;
     main.appendChild(img);
+    img.onload = drawInk;
     main.scrollTop = 0;
     if (split) { const k = document.createElement("section"); k.id = "kai"; main.appendChild(k); }
   }
   if (split) renderKai(kai, keys);
+  setInk(`${b.id}_p${imgPg}`);
   // となりのページを先に読んでおく
   for (const d of [1, -1]) if (st.pg + d >= 0 && st.pg + d < n) urlOf(`${base}/${kind}/${st.pg + d}`);
   if (b.kind === "tpl" && meta.ans && !split) urlOf(`${base}/${kind === "ans" ? "img" : "ans"}/${st.pg}`);
@@ -141,6 +187,7 @@ $("#ansBtn").onclick = () => set(ref(db, `rooms/${room}/share/mode`), st.mode ==
 $("#zoom").onclick = () => {
   const m = $("#main"), wide = m.classList.toggle("wide"); m.classList.toggle("fit", !wide);
   $("#zoom").textContent = wide ? "ページ全体" : "横いっぱい";
+  requestAnimationFrame(drawInk);
 };
 document.addEventListener("keydown", (e) => {
   if (e.key === "ArrowRight" || e.key === "PageDown") $("#next").click();
