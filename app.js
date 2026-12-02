@@ -43,7 +43,7 @@ const S = {
   drawing: null, sel: null, lasso: null, erase: null, move: null,
   penSeen: false, eraseMode: store.get("eraseMode", "part"), fingerMode: store.get("finger", "auto"), follow: store.get("follow", "on"),
   members: {}, lastPg: {}, followBlockUntil: 0, pendingPg: null,
-  imgs: new Map(), lasers: {}, myLaser: null, connected: false, everConnected: false,
+  imgs: new Map(), lasers: {}, myLaser: null, cursors: {}, myCursor: null, cursorAt: 0, cursorN: 0, connected: false, everConnected: false,
 };
 // ノビノートから開いたとき：?role=teacher / student で役割を決める
 const urlRole = params.get("role");
@@ -248,6 +248,12 @@ function onMembers() {
         if (S.pages.find((p) => p.id === m.pg)) gotoPage(m.pg, { remote: true });
         else S.pendingPg = m.pg;
       }
+    }
+    // カーソル（相手のペン・指・マウスの位置）
+    if (m.cn && m.cn !== (S.cursors[uid] && S.cursors[uid].n)) {
+      const first = !S.cursors[uid];
+      S.cursors[uid] = { x: m.cx, y: m.cy, pg: m.cp, n: m.cn, t: first ? -1e9 : now };
+      dirtyLive = true;
     }
     // レーザー
     if (m.lzn && m.lzn !== (S.lasers[uid] && S.lasers[uid].n)) {
@@ -474,6 +480,7 @@ function drawLive() {
   // レーザー
   if (S.myLaser) anim = drawLaserTrail(c, S.myLaser.pts, now, "#ff2d55") || anim;
   for (const L of Object.values(S.lasers)) anim = drawLaserTrail(c, L.pts, now, "#ff2d55") || anim;
+  anim = drawCursors(c, now) || anim;
   return anim;
 }
 
@@ -483,6 +490,7 @@ function frame() {
   const now = performance.now();
   if (S.drawing && now - lastFlush >= FLUSH_MS) { flushStroke(false); lastFlush = now; }
   if (S.myLaser && S.myLaser.pending.length) flushLaser();
+  if (S.myCursor && now - S.cursorAt >= CURSOR_MS) flushCursor();
   if (dirtyBase) { dirtyBase = false; drawBase(); }
   if (dirtyLive || laserAnim) { dirtyLive = false; laserAnim = drawLive(); }
   if (S.sel) placeSelMenu();
@@ -731,6 +739,45 @@ function flushLaser() {
   setPresence({ lz: `${S.pid}|${body}`, lzn: ++L.n });
 }
 
+// ---------- 相手のカーソルと名前 ----------
+const CURSOR_MS = 50;         // 送る間隔（1秒に20回まで。線の同期より控えめ）
+const ROLE_COLOR = { teacher: "#ff4b00", student: "#005aff" };
+function queueCursor(e) {
+  if (!S.bid || !S.pid) return;
+  S.myCursor = toPage(e);
+  if (performance.now() - S.cursorAt >= CURSOR_MS) flushCursor();
+}
+function flushCursor() {
+  const p = S.myCursor; S.myCursor = null;
+  if (!p) return;
+  S.cursorAt = performance.now();
+  setPresence({ cx: r1(p[0]), cy: r1(p[1]), cp: S.pid, cn: ++S.cursorN });
+}
+function drawCursors(c, now) {
+  let anim = false;
+  c.save();
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.font = "600 12px -apple-system, 'Hiragino Sans', sans-serif";
+  c.textBaseline = "middle";
+  for (const [uid, k] of Object.entries(S.cursors)) {
+    const m = S.members[uid];
+    if (!m || uid === S.uid || k.pg !== S.pid || k.x == null) continue;
+    const age = now - k.t;
+    if (age > 3000) continue;
+    anim = true;
+    c.globalAlpha = age < 2000 ? 1 : 1 - (age - 2000) / 1000;
+    const [x, y] = toScreen(k.x, k.y), col = ROLE_COLOR[m.r] || "#555";
+    c.fillStyle = col; c.strokeStyle = "#fff"; c.lineWidth = 2;
+    c.beginPath(); c.arc(x, y, 6, 0, Math.PI * 2); c.fill(); c.stroke();
+    const label = m.n || (m.r === "teacher" ? "先生" : "生徒");
+    const tw = c.measureText(label).width, bx = x + 10, by = y + 10;
+    c.beginPath(); c.roundRect(bx, by - 10, tw + 12, 20, 10); c.fill();
+    c.fillStyle = "#fff"; c.fillText(label, bx + 6, by + 0.5);
+  }
+  c.restore();
+  return anim;
+}
+
 // ---------- 入力（Apple Pencil・指・マウス） ----------
 const touches = new Map();
 let active = null;      // { id, type, mode }
@@ -812,7 +859,7 @@ liveC.addEventListener("pointerdown", (e) => {
     if (touches.size === 1) tap = { t: performance.now(), max: 1, moved: false };
     else if (tap) tap.max = Math.max(tap.max, touches.size);
     if (active && active.type === "pen") return; // ペンで書いている間の手のひらは無視
-    if (touches.size === 1 && fingerDraws() && !nav) { startTool(e); return; }
+    if (touches.size === 1 && fingerDraws() && !nav) { startTool(e); queueCursor(e); return; }
     if (active && active.type === "touch") endActiveTool(true); // 2本目の指 → 書きかけを取り消してズームへ
     navStart();
     return;
@@ -829,8 +876,11 @@ liveC.addEventListener("pointerdown", (e) => {
   }
   if (active) return;
   startTool(e);
+  queueCursor(e);
 });
 liveC.addEventListener("pointermove", (e) => {
+  // マウスとペン（ホバーも）は動かすだけで、指は触れている間だけ位置を送る（ピンチ中は送らない）
+  if (e.pointerType !== "touch" || (touches.has(e.pointerId) && !nav)) queueCursor(e);
   if (e.pointerType === "touch" && touches.has(e.pointerId)) {
     const t = touches.get(e.pointerId), pt = localXY(e);
     t.x = pt.x; t.y = pt.y;
@@ -983,6 +1033,8 @@ const actions = {
     catch { prompt("このリンクを相手に送ってください", url); }
   },
   addImage: () => { closeMenu(); $("#file").click(); },
+  addPdf: () => { closeMenu(); pdfNoRed = false; $("#pdf").click(); },
+  addPdfNoRed: () => { closeMenu(); pdfNoRed = true; $("#pdf").click(); },
   removeImage: () => { if (S.pid) { set(bref(`img/${S.pid}`), null); update(bref(`pages/${S.pid}`), { h: A4H }); } closeMenu(); },
   exportPng: () => { closeMenu(); exportPng(); },
   clearPage: () => {
@@ -1010,29 +1062,113 @@ document.addEventListener("click", (e) => {
   if (t) setTool(t.dataset.tool);
 });
 
-// 画像をページに貼る（小さくしてデータベースに入れる）
+// 画像を JPEG にして小さくする（データベースに入れるので 1.3MB 未満に）
+function toJpeg(src, w, h) {
+  let mw = 1600, q = 0.82, url = "";
+  for (let i = 0; i < 6; i++) {
+    const k = Math.min(1, mw / w);
+    const c = document.createElement("canvas");
+    c.width = Math.round(w * k); c.height = Math.round(h * k);
+    const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
+    x.drawImage(src, 0, 0, c.width, c.height);
+    url = c.toDataURL("image/jpeg", q);
+    c.width = c.height = 0;
+    if (url.length < 1_300_000) break;
+    mw *= 0.8; q -= 0.08;
+  }
+  return url;
+}
+const pageHeightFor = (w, h) => Math.round(Math.min(Math.max(W * h / w, 300), 6000));
+
+// 画像をページに貼る
 $("#file").addEventListener("change", async (e) => {
   const f = e.target.files[0]; e.target.value = "";
   if (!f || !S.pid) return;
+  if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) return importPdf(f);
   toast("画像を入れています…", 10000);
   try {
     const bmp = await createImageBitmap(f);
-    let mw = 1600, q = 0.82, url = "";
-    for (let i = 0; i < 5; i++) {
-      const k = Math.min(1, mw / bmp.width);
-      const c = document.createElement("canvas");
-      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-      const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
-      x.drawImage(bmp, 0, 0, c.width, c.height);
-      url = c.toDataURL("image/jpeg", q);
-      if (url.length < 1_300_000) break;
-      mw *= 0.8; q -= 0.08;
-    }
-    const h = Math.round(Math.min(Math.max(W * bmp.height / bmp.width, 300), 6000));
-    await update(ref(db, `boards/${S.bid}`), { [`img/${S.pid}`]: url, [`pages/${S.pid}/h`]: h });
+    const url = toJpeg(bmp, bmp.width, bmp.height);
+    await update(ref(db, `boards/${S.bid}`), { [`img/${S.pid}`]: url, [`pages/${S.pid}/h`]: pageHeightFor(bmp.width, bmp.height) });
     toast("画像を貼りました");
   } catch (err) { console.error(err); toast("画像を入れられませんでした"); }
 });
+
+// PDF を読み込む：1ページずつ画像にして、今のページの後ろにページとして足す
+// （今のページが白紙なら、そこに1ページ目を入れる）
+const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/";
+const PDF_MAX = 120;
+let pdfNoRed = false;
+$("#pdf").addEventListener("change", (e) => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (f && S.pid) importPdf(f, { noRed: pdfNoRed });
+});
+// 赤い字（答えなど）を白で消す。黒・灰色の字や図は残る
+function removeRed(ctx, w, h) {
+  const im = ctx.getImageData(0, 0, w, h), d = im.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i], g = d[i + 1], b = d[i + 2];
+    if (r > 110 && r - Math.max(g, b) > 8) { d[i] = d[i + 1] = d[i + 2] = 255; }
+  }
+  ctx.putImageData(im, 0, 0);
+}
+async function importPdf(file, opt = {}) {
+  toast("PDF を開いています…", 60000, true);
+  let doc;
+  try {
+    const pdfjs = await import(PDFJS + "build/pdf.min.mjs");
+    pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + "build/pdf.worker.min.mjs";
+    doc = await pdfjs.getDocument({ data: await file.arrayBuffer(), cMapUrl: PDFJS + "cmaps/", cMapPacked: true, standardFontDataUrl: PDFJS + "standard_fonts/" }).promise;
+  } catch (err) {
+    console.error(err);
+    toast(err && err.name === "PasswordException" ? "パスワード付きの PDF は読み込めません" : "PDF を開けませんでした", 3000);
+    return;
+  }
+  let n = doc.numPages;
+  if (n > PDF_MAX) {
+    if (!confirm(`${n}ページあります。最初の${PDF_MAX}ページだけ読み込みますか？`)) { toast("やめました"); doc.destroy(); return; }
+    n = PDF_MAX;
+  }
+  // 入れる先のページを決める
+  const i = S.pages.findIndex((p) => p.id === S.pid);
+  const cur = S.pages[i], next = S.pages[i + 1];
+  const curBlank = cur && !S.imgs.has(cur.id) && ![...S.strokes.values()].some((s) => s.d);
+  const startO = cur ? cur.o : 0, endO = next ? next.o : startO + n + 1;
+  const targets = [];
+  for (let k = 0; k < n; k++) {
+    if (k === 0 && curBlank) targets.push({ id: cur.id, o: null });
+    else targets.push({ id: push(bref("pages")).key, o: startO + (endO - startO) * (targets.length + 1) / (n + 1) });
+  }
+  let done = 0;
+  try {
+    for (let k = 0; k < n; k++) {
+      toast(`PDF を読み込んでいます… ${k + 1} / ${n}`, 60000, true);
+      const page = await doc.getPage(k + 1);
+      const vp0 = page.getViewport({ scale: 1 });
+      const scale = Math.min(1600 / vp0.width, 9600 / vp0.height, 4);
+      const vp = page.getViewport({ scale });
+      const c = document.createElement("canvas");
+      c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+      const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
+      // intent "print" にすると、画面が裏にあっても止まらずに描ける
+      await page.render({ canvasContext: x, viewport: vp, intent: "print" }).promise;
+      if (opt.noRed) removeRed(x, c.width, c.height);
+      const url = toJpeg(c, c.width, c.height);
+      const h = pageHeightFor(c.width, c.height);
+      c.width = c.height = 0; page.cleanup();
+      const t = targets[k], upd = { [`img/${t.id}`]: url };
+      if (t.o === null) upd[`pages/${t.id}/h`] = h;
+      else upd[`pages/${t.id}`] = { o: t.o, bg: "blank", h };
+      await update(ref(db, `boards/${S.bid}`), upd);
+      done++;
+      if (k === 0 && t.id !== S.pid) { S.pendingPg = t.id; S.followBlockUntil = performance.now() + 1200; }
+    }
+    toast(`PDF を ${done} ページ読み込みました`);
+  } catch (err) {
+    console.error(err);
+    toast(`PDF の読み込みが途中で止まりました（${done} / ${n} ページ）`, 4000);
+  } finally { doc.destroy(); }
+}
 
 function exportPng() {
   const page = curPage(); if (!page) return;
@@ -1100,7 +1236,7 @@ function watchConnection() {
 let authReady;
 function main() {
   initFirebase();
-  if (DEBUG) Object.assign(window.__nb, { offline: () => goOffline(db), online: () => goOnline(db), undo, redo, setTool, addPage, gotoPage });
+  if (DEBUG) Object.assign(window.__nb, { offline: () => goOffline(db), online: () => goOnline(db), undo, redo, setTool, addPage, gotoPage, importPdf, boardUpdate: (u) => update(ref(db, `boards/${S.bid}`), u) });
   // 同じ端末の2つのウィンドウでも別の人として数えるため、ログインIDとは別に開くたびの ID を使う
   S.uid = genCode() + Date.now().toString(36);
   authReady = signInAnonymously(auth);

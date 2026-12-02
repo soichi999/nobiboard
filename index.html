@@ -80,6 +80,8 @@
     </span>
   </div>
   <div class="row"><b>画像</b> <button data-act="addImage">このページに貼る</button> <button data-act="removeImage">外す</button></div>
+  <div class="row"><b>PDF</b> <button data-act="addPdf">読み込む</button> <button data-act="addPdfNoRed">赤字を消して読み込む</button></div>
+  <div class="row small">PDF は1ページずつ、今のページの後ろに足します（今のページが白紙ならそこから）。「赤字を消して」は赤で書いた答えを消して、問題だけにします。</div>
   <div class="row"><b>指で書く</b>
     <span class="seg" data-seg="finger">
       <button data-v="auto">自動</button><button data-v="on">書く</button><button data-v="off">書かない</button>
@@ -111,7 +113,8 @@
   </form>
 </div>
 
-<input type="file" id="file" accept="image/*" hidden>
+<input type="file" id="file" accept="image/*,application/pdf" hidden>
+<input type="file" id="pdf" accept="application/pdf" hidden>
 <script type="module" src="app.js"></script>
 </body>
 </html>
