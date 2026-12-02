@@ -38,7 +38,7 @@ https://soichi999.github.io/nobiboard/?s=生徒ID&role=student
 ```
 - `s`：部屋の ID（ノビノートの生徒 ID。英数字・`_`・`-` の4〜64文字）。`#s=…` の形でもよい。
 - `role`：`teacher` か `student`。
-- 名前：先生は「先生」。生徒は、ノビノートの Firestore の `students/{生徒ID}.name` を読んで出す。
+- 名前：`name` があればそれを出す。なければ、先生は「先生」、生徒はノビノートの Firestore の `students/{生徒ID}.name` を読んで出す。
 - 右下には、相手が小さな丸（頭文字・まわりの色は役割、右下の点はその人の今のペンの色）で出る。押すと名前。
 - 前の形（`?auto&role=…#8文字のコード`）で開いても、同じコードなら同じ部屋に入ります。
 

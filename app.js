@@ -66,7 +66,7 @@ const S = {
 const urlRole = qp("role");
 S.role = urlRole === "teacher" || urlRole === "student" ? urlRole : store.get("role", "teacher");
 store.set("role", S.role);
-S.name = S.role === "teacher" ? "先生" : "生徒";
+S.name = (qp("name") || "").slice(0, 12) || (S.role === "teacher" ? "先生" : "生徒"); // ノビノートが名前を渡したらそれを使う
 if (!S.color.pen) S.color.pen = S.role === "teacher" ? COLORS.pen[1][0] : COLORS.pen[0][0];
 
 let app, db, auth;
@@ -164,7 +164,7 @@ async function enterRoom() {
 
 // 生徒の名前はノビノート（同じ Firebase の Firestore の students/{生徒ID}.name）から読む
 async function loadStudentName() {
-  if (S.role !== "student" || EMU || !qp("s")) return;
+  if (S.role !== "student" || EMU || !qp("s") || qp("name")) return;
   try {
     const fs = await import(FIRESTORE_LITE);
     const snap = await fs.getDoc(fs.doc(fs.getFirestore(app), "students", S.room));
