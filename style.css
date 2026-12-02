@@ -177,3 +177,9 @@ button { font: inherit; color: inherit; }
   .grp + .grp { padding-left: 3px; }
   #bar { gap: 2px; }
 }
+
+/* 先生だけ：画面共有に解説を映すボタン */
+.share-btn { display: flex; align-items: center; gap: 5px; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: #fff; font-size: 13px; font-weight: 600; cursor: pointer; flex: none; }
+.share-btn[hidden] { display: none; }
+.share-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.share-btn.on { background: #fff1e6; border-color: #ff4b00; color: #c43a00; }

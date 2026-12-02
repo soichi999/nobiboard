@@ -34,6 +34,11 @@
           "$i": {
             ".validate": "newData.isString() && newData.val().length < 1500000"
           }
+        },
+        "ans": {
+          "$i": {
+            ".validate": "newData.isString() && newData.val().length < 1500000"
+          }
         }
       }
     },

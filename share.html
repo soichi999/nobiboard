@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ノビボード 授業の画面共有</title>
+<style>
+  :root { --ink: #1f2328; --sub: #6b6f76; --line: #dedcd6; --accent: #005aff; --ans: #c43a00; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #f2f1ed; color: var(--ink);
+    font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif; }
+  header { position: fixed; inset: 0 0 auto 0; height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 14px;
+    background: #fff; border-bottom: 1px solid var(--line); z-index: 2; }
+  #title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #page { color: var(--sub); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #mode { padding: 3px 10px; border-radius: 99px; font-weight: 700; font-size: 13px; white-space: nowrap; background: #e8efff; color: var(--accent); }
+  #mode.ans { background: #fff1e6; color: var(--ans); }
+  .sp { flex: 1; }
+  button { font: inherit; border: 1px solid var(--line); background: #fafaf8; border-radius: 9px; padding: 6px 12px; cursor: pointer; white-space: nowrap; }
+  button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.ansbtn.on { background: var(--ans); border-color: var(--ans); }
+  main { position: fixed; inset: 52px 0 0 0; overflow: auto; display: flex; justify-content: center; align-items: flex-start; padding: 14px; }
+  main.fit img { max-height: calc(100vh - 80px); max-width: 100%; }
+  main.wide img { width: min(100%, 1400px); }
+  img { display: block; background: #fff; box-shadow: 0 2px 14px rgba(0,0,0,.15); }
+  #msg { white-space: pre-line; margin-top: 18vh; color: var(--sub); text-align: center; line-height: 1.8; }
+  #dot { width: 10px; height: 10px; border-radius: 50%; background: #f6aa00; flex: none; }
+  #dot.ok { background: #03af7a; }
+  @media (max-width: 760px) { #page { display: none; } header { gap: 6px; } }
+</style>
+</head>
+<body>
+<header>
+  <div id="dot" title="接続の状態"></div>
+  <div id="title">ノビボード</div>
+  <div id="page"></div>
+  <div id="mode">問題</div>
+  <div class="sp"></div>
+  <button id="prev" title="前のページ">◀</button>
+  <button id="next" title="次のページ">▶</button>
+  <button id="follow" class="on" title="先生の iPad で見ているページに合わせる">先生に合わせる</button>
+  <button id="ansBtn" class="ansbtn" title="問題と解答・解説を切りかえる（先生の iPad の「解説へ」と同じ）">解説へ</button>
+  <button id="zoom" title="ページ全体／横いっぱい">横いっぱい</button>
+</header>
+<main id="main" class="fit"><div id="msg">つないでいます…</div></main>
+<script type="module" src="share.js"></script>
+</body>
+</html>

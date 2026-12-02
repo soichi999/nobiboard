@@ -159,6 +159,7 @@ async function enterRoom() {
     dirtyBase = true; renderBoardName(); renderBoardList(); syncMenu();
   }));
   unsubs.push(onValue(rref("who"), (snap) => { S.members = snap.val() || {}; onMembers(); }));
+  unsubs.push(onValue(rref("share/mode"), (snap) => { shareMode = snap.val() === "a" ? "a" : "q"; renderShareBtn(); }));
   setPresence();
 }
 
@@ -213,6 +214,8 @@ function gotoBoard(bid, opts = {}) {
   const r = rref(inkPath(bid));
   boardUnsubs.push(onChildAdded(r, onInk), onChildChanged(r, onInk), onChildRemoved(r, onInkRemoved));
   if (!opts.remote) S.followBlockUntil = performance.now() + 1200;
+  if (S.role === "teacher" && shareMode === "a" && S.room) set(rref("share/mode"), "q");
+  lastPgSent = null;
   S.lastBd[S.uid] = bid;
   const saved = S.views.get(bid);
   if (saved) { Object.assign(S.view, saved); dirtyBase = dirtyLive = true; } else fitView();
@@ -269,6 +272,7 @@ function stepBoard(d) {
 function renderBoardName() {
   const b = curBoard();
   $("#boardName").textContent = b ? b.name : "ボード";
+  renderShareBtn();
 }
 function renderBoardList() {
   const list = $("#boardList"); if (!list) return;
@@ -521,6 +525,34 @@ function drawBase() {
   drawInkAll(c, S.move ? S.sel.ids : null);
 }
 
+// 問題のボードで、今どのページを見ているか（画面のまん中）を送る。授業の画面共有ページが合わせる
+let lastPgSent = null;
+function sendPageIndex() {
+  const L = S.layout;
+  let pg = -1;
+  if (L && L.hs.length) {
+    const cy = (vh / 2 - S.view.y) / S.view.s;
+    pg = 0;
+    for (let i = 0; i < L.ys.length; i++) if (L.ys[i] <= cy) pg = i;
+  }
+  if (pg === lastPgSent) return;
+  lastPgSent = pg;
+  setPresence({ pg });
+}
+// 先生だけ：授業の画面共有ページに「問題」と「解答・解説」のどちらを映すか
+let shareMode = "q";
+function renderShareBtn() {
+  const b = curBoard(), btn = $("#shareBtn");
+  const show = S.role === "teacher" && b && b.kind === "tpl";
+  btn.hidden = !show;
+  btn.classList.toggle("on", shareMode === "a");
+  btn.querySelector("span").textContent = shareMode === "a" ? "解説中" : "解説へ";
+  btn.title = shareMode === "a" ? "画面共有に解答・解説を映しています（押すと問題に戻す）" : "画面共有に解答・解説を映す";
+}
+function toggleShareMode() {
+  set(rref("share/mode"), shareMode === "a" ? "q" : "a");
+}
+
 // 消えるペン：書いている間は光る線が残り、手を止めて少しすると全体がふっと消える
 const LASER_HOLD = 1300, LASER_FADE = 500;
 function drawLaser(c, L, now, holding) {
@@ -607,7 +639,7 @@ function frame() {
   if (S.drawing && now - lastFlush >= FLUSH_MS) { flushStroke(false); lastFlush = now; }
   if (S.myLaser && S.myLaser.pending.length) flushLaser();
   if (S.myCursor && now - S.cursorAt >= CURSOR_MS) flushCursor();
-  if (dirtyBase) { dirtyBase = false; drawBase(); }
+  if (dirtyBase) { dirtyBase = false; drawBase(); sendPageIndex(); }
   if (dirtyLive || liveAnim) { dirtyLive = false; liveAnim = drawLive(); }
   if (S.sel) placeSelMenu();
 }
@@ -1267,6 +1299,13 @@ const actions = {
   },
   fit: () => { closePops(); fitView(); },
   addPdf: () => { closePops(); pickNoRed = false; $("#file").click(); },
+  shareMode: toggleShareMode,
+  shareLink: async () => {
+    closePops();
+    const url = `${location.origin}${location.pathname.replace(/[^/]*$/, "")}share.html?s=${encodeURIComponent(S.room)}`;
+    try { await navigator.clipboard.writeText(url); toast("画面共有ページのリンクをコピーしました（Zoom の PC で開いてください）", 3000); }
+    catch { prompt("Zoom の PC でこのページを開いて、画面共有してください", url); }
+  },
   exportPng: () => { closePops(); exportPng(); },
   clearBoard: () => {
     closePops();
@@ -1379,7 +1418,16 @@ async function uploadTemplate(src, file, opt = { noRed: true }) {
     await set(ref(db, `templates/${src}/img/${k}`), url);
     hs.push(h);
   });
-  await set(ref(db, `templates/${src}/meta`), { n: hs.length, hs });
+  // 解答つき（赤字を消さない）ページも入れる。授業の画面共有ページで「解説」のときに出す
+  let na = 0;
+  if (opt.answers !== false) {
+    await renderDoc(file, { noRed: false }, async (k, url, h, n) => {
+      toast(`解答つきのページを登録しています… ${k + 1} / ${n}`, 60000, true);
+      await set(ref(db, `templates/${src}/ans/${k}`), url);
+      na++;
+    });
+  }
+  await set(ref(db, `templates/${src}/meta`), { n: hs.length, hs, ans: na });
   await set(ref(db, `tplIndex/${src}`), { name: t.name, n: hs.length, at: serverTimestamp() });
   toast(`${t.name} を ${hs.length} ページ登録しました`);
   return hs.length;
@@ -1420,7 +1468,7 @@ function watchConnection() {
 let authReady;
 function main() {
   initFirebase();
-  if (DEBUG) Object.assign(window.__nb, { offline: () => goOffline(db), online: () => goOnline(db), undo, redo, setTool, gotoBoard, addBoard, deleteBoard, importDoc, uploadTemplate, roomUpdate, renderNow: () => { drawBase(); drawLive(); }, trySnap, recognize });
+  if (DEBUG) Object.assign(window.__nb, { offline: () => goOffline(db), online: () => goOnline(db), undo, redo, setTool, gotoBoard, addBoard, deleteBoard, importDoc, uploadTemplate, roomUpdate, renderNow: () => { drawBase(); drawLive(); sendPageIndex(); }, trySnap, recognize });
   // 同じ端末の2つのウィンドウでも別の人として数えるため、ログインIDとは別に開くたびの ID を使う
   S.uid = randId(10) + Date.now().toString(36);
   authReady = signInAnonymously(auth);
