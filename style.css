@@ -256,3 +256,5 @@ button { font: inherit; color: inherit; }
 @media (max-width: 640px) { #kaipanel { width: 100vw; top: 45vh; border-left: 0; border-top: 1px solid var(--line); } #hwTitle { display: none; } }
 
 .thumb.off { opacity: .25; cursor: not-allowed; }
+
+#selmenu[hidden] { display: none; }

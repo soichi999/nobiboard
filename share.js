@@ -27,7 +27,7 @@ const st = { boards: {}, who: {}, mode: "q", follow: true, bd: null, pg: 0, meta
 
 function msg(t) { $("#main").innerHTML = `<div id="msg"></div>`; $("#msg").textContent = t; st.shown = ""; setInk(null); }
 
-// ---------- 2人の書き込みを、問題の画像の上に重ねて出す ----------
+// ---------- 2人の書き込み（紙の外の余白も）と消えるペンを、問題の画像に重ねて出す ----------
 let inkKey = null, inkOff = null, inkVal = {};
 function setInk(key) {
   if (key === inkKey) return;
@@ -41,16 +41,34 @@ function decodePts(p) {
   for (const k of Object.keys(p || {}).sort()) for (const t of String(p[k]).split(";")) { const a = t.split(","); if (a.length >= 2) out.push([+a[0], +a[1]]); }
   return out;
 }
-function drawInk() {
+function curvePath(c, pts, straight) {
+  c.beginPath(); c.moveTo(pts[0][0], pts[0][1]);
+  if (pts.length === 1) c.lineTo(pts[0][0] + 0.01, pts[0][1]);
+  for (let i = 1; i < pts.length; i++) {
+    if (!straight && i < pts.length - 1) c.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2);
+    else c.lineTo(pts[i][0], pts[i][1]);
+  }
+}
+// 画面に重ねる絵の大きさと、紙の座標から画面への変換（紙の外の余白も描けるように main 全体に広げる）
+function inkFrame(cvId) {
   const main = $("#main"), img = main.querySelector(":scope > img");
-  let cv = main.querySelector("#inkc");
-  if (!img || !img.complete || !img.clientWidth) { if (cv) cv.remove(); return; }
-  if (!cv) { cv = document.createElement("canvas"); cv.id = "inkc"; main.appendChild(cv); }
-  const dpr = window.devicePixelRatio || 1, w = img.clientWidth, h = img.clientHeight;
-  Object.assign(cv.style, { position: "absolute", left: img.offsetLeft + "px", top: img.offsetTop + "px", width: w + "px", height: h + "px", pointerEvents: "none" });
-  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
-  const c = cv.getContext("2d"), k = w / 1000; // 紙の座標は横 1000
-  c.setTransform(dpr * k, 0, 0, dpr * k, 0, 0);
+  let cv = main.querySelector("#" + cvId);
+  if (!img || !img.complete || !img.clientWidth) { if (cv) cv.remove(); return null; }
+  if (!cv) { cv = document.createElement("canvas"); cv.id = cvId; main.appendChild(cv); }
+  const dpr = window.devicePixelRatio || 1, w = main.scrollWidth, h = main.scrollHeight;
+  Object.assign(cv.style, { position: "absolute", left: "0px", top: "0px", width: w + "px", height: h + "px", pointerEvents: "none", zIndex: 1 });
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const c = cv.getContext("2d"), k = img.clientWidth / 1000; // 紙の座標は横 1000
+  c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height);
+  // 解説が右に出ているときは、解説の上には描かない
+  const kai = main.querySelector("#kai");
+  if (kai) { c.beginPath(); c.rect(0, 0, (kai.offsetLeft - 6) * dpr, cv.height); c.clip(); }
+  c.setTransform(dpr * k, 0, 0, dpr * k, dpr * img.offsetLeft, dpr * img.offsetTop);
+  return { c, k };
+}
+function drawInk() {
+  const f = inkFrame("inkc"); if (!f) return;
+  const { c } = f;
   c.lineCap = "round"; c.lineJoin = "round";
   const list = Object.values(inkVal).filter((v) => v && v.k);
   for (const pass of ["hl", "pen"]) for (const v of list) {
@@ -60,16 +78,70 @@ function drawInk() {
     c.strokeStyle = c.fillStyle = v.c || "#1f2328";
     c.lineWidth = v.k === "hl" ? v.w : v.w * 0.9;
     if (pts.length === 1) { c.beginPath(); c.arc(pts[0][0], pts[0][1], c.lineWidth / 2, 0, Math.PI * 2); c.fill(); continue; }
-    c.beginPath(); c.moveTo(pts[0][0], pts[0][1]);
-    for (let i = 1; i < pts.length; i++) {
-      if (!v.sh && i < pts.length - 1) c.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2);
-      else c.lineTo(pts[i][0], pts[i][1]);
-    }
-    c.stroke();
+    curvePath(c, pts, !!v.sh); c.stroke();
   }
   c.globalAlpha = 1;
 }
+// 消えるペン（先生・生徒の who/{id}/lz を読む。ペンを離して約1秒で消える）
+const lasers = {};
+let lzAnim = false;
+function onLasers() {
+  const now = performance.now();
+  for (const [uid, m] of Object.entries(st.who)) {
+    if (!m.lzn || (lasers[uid] && lasers[uid].n === m.lzn)) continue;
+    const L = lasers[uid] || (lasers[uid] = { n: 0, strokes: [], last: 0, mode: "trail" });
+    const first = L.n === 0; L.n = m.lzn;
+    if (first) continue; // 開いたときに残っていた古い線は出さない
+    const parts = String(m.lz || "").split("|");
+    const bd = parts[0], mode = parts.length > 2 ? parts[1] : "trail", body = parts[parts.length - 1];
+    if (bd !== inkKey || !body) continue;
+    L.mode = mode;
+    if (mode === "dot") L.strokes = [];
+    if (body.startsWith("!") || !L.strokes.length) L.strokes.push([]);
+    const cur = L.strokes[L.strokes.length - 1];
+    for (const t of body.replace(/^!/, "").split(";")) { const a = t.split(","); if (a.length === 2) cur.push([+a[0], +a[1]]); }
+    L.last = now;
+  }
+  if (!lzAnim) { lzAnim = true; requestAnimationFrame(drawLasers); }
+}
+function drawLasers() {
+  const f = inkFrame("lzc");
+  const now = performance.now();
+  let alive = false;
+  if (f) {
+    const { c, k } = f;
+    c.lineCap = "round"; c.lineJoin = "round";
+    const px = 1 / k; // 画面の1px
+    for (const L of Object.values(lasers)) {
+      if (!L.strokes.length) continue;
+      const age = now - L.last;
+      if (age > 1000) { L.strokes = []; continue; }
+      alive = true;
+      c.globalAlpha = age < 650 ? 1 : 1 - (age - 650) / 350;
+      if (L.mode !== "dot") for (const pts of L.strokes) {
+        if (!pts.length) continue;
+        curvePath(c, pts, false);
+        c.shadowColor = "rgba(255,0,0,.9)"; c.shadowBlur = 14;
+        c.strokeStyle = "rgba(255,30,30,.35)"; c.lineWidth = 9 * px; c.stroke();
+        c.shadowBlur = 5; c.strokeStyle = "#ff1f1f"; c.lineWidth = 4 * px; c.stroke();
+        c.shadowBlur = 0; c.strokeStyle = "rgba(255,225,225,.9)"; c.lineWidth = 1.2 * px; c.stroke();
+      }
+      const last = L.strokes[L.strokes.length - 1], p = last && last[last.length - 1];
+      if (p && (L.mode === "dot" || age < 150)) {
+        c.shadowColor = "rgba(255,0,0,.95)"; c.shadowBlur = 16;
+        c.fillStyle = "#ff1f1f"; c.beginPath(); c.arc(p[0], p[1], 5.5 * px, 0, Math.PI * 2); c.fill();
+        c.shadowBlur = 0; c.fillStyle = "rgba(255,240,240,.95)"; c.beginPath(); c.arc(p[0], p[1], 2.2 * px, 0, Math.PI * 2); c.fill();
+      }
+    }
+    c.globalAlpha = 1;
+  }
+  if (alive) requestAnimationFrame(drawLasers); else lzAnim = false;
+}
 window.addEventListener("resize", drawInk);
+// 解説を開く・閉じるなどで画像の大きさや位置が変わったら、書き込みを描き直す（ずれないように）
+new ResizeObserver(() => drawInk()).observe($("#main"));
+new MutationObserver(() => requestAnimationFrame(drawInk)).observe($("#main"), { childList: true });
+$("#main").addEventListener("load", (e) => { if (e.target.tagName === "IMG") { new ResizeObserver(() => drawInk()).observe(e.target); drawInk(); } }, true);
 
 // 先生（いなければ生徒）が今見ているボードとページ
 function leader() {
@@ -214,7 +286,7 @@ async function main() {
     st.boards = {}; for (const [id, b] of Object.entries(s.val() || {})) st.boards[id] = { id, ...b };
     render();
   });
-  onValue(ref(db, `rooms/${room}/who`), (s) => { st.who = s.val() || {}; render(); });
+  onValue(ref(db, `rooms/${room}/who`), (s) => { st.who = s.val() || {}; render(); onLasers(); });
   onValue(ref(db, `rooms/${room}/share/mode`), (s) => { st.mode = s.val() === "a" ? "a" : "q"; render(); });
 }
 main().catch((e) => { console.error(e); msg("つながりませんでした：" + (e.code || e.message)); });

@@ -935,7 +935,7 @@ function isScribble(pts) {
   for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
   for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
   const diag = Math.hypot(x1 - x0, y1 - y0);
-  if (diag < 15 || len < diag * 3.2) return false;
+  if (diag < 15 || diag > 420 || len < diag * 4) return false;
   // 一定の間隔に並べ直して、折り返し（120度以上の向きの変化）を数える
   const step = Math.max(2, diag / 25), rs = [pts[0]];
   for (const p of pts) { const q = rs[rs.length - 1]; if (Math.hypot(p[0] - q[0], p[1] - q[1]) >= step) rs.push(p); }
@@ -945,7 +945,7 @@ function isScribble(pts) {
     const cos = (ax * bx + ay * by) / (Math.hypot(ax, ay) * Math.hypot(bx, by) || 1);
     if (cos < -0.5) turns++;
   }
-  return turns >= 5;
+  return turns >= 6;
 }
 function scribbleErase(D) {
   const sc = D.s;
@@ -956,16 +956,17 @@ function scribbleErase(D) {
     if (s === sc || !s.d || !s.pts.length) continue;
     let inside = 0;
     for (const p of s.pts) if (p[0] >= bb[0] - pad && p[0] <= bb[2] + pad && p[1] >= bb[1] - pad && p[1] <= bb[3] + pad) inside++;
-    if (inside / s.pts.length < 0.5) continue;
+    if (inside / s.pts.length < 0.75) continue;
     // ぐしゃぐしゃの線の近くを通っているか
     let near = false;
     for (let i = 0; i < s.pts.length && !near; i += 2) for (let j = 1; j < sc.pts.length; j++) {
-      if (distSeg(s.pts[i][0], s.pts[i][1], sc.pts[j - 1][0], sc.pts[j - 1][1], sc.pts[j][0], sc.pts[j][1]) < sc.w * 2 + s.w + 4) { near = true; break; }
+      if (distSeg(s.pts[i][0], s.pts[i][1], sc.pts[j - 1][0], sc.pts[j - 1][1], sc.pts[j][0], sc.pts[j][1]) < sc.w + s.w + 2) { near = true; break; }
     }
     if (near) targets.push(s);
   }
   if (!targets.length) return false;
-  const upd = { [inkPath(D.key, sc.id)]: null }, items = [];
+  // 元に戻すと、消えた線とぐしゃぐしゃの線の両方が戻る
+  const upd = { [inkPath(D.key, sc.id)]: null }, items = [{ id: sc.id, before: toData(sc), after: null }];
   S.strokes.delete(sc.id);
   for (const s of targets) { items.push({ id: s.id, before: toData(s), after: null }); upd[inkPath(D.key, s.id)] = null; S.strokes.delete(s.id); }
   roomUpdate(upd);
