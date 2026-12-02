@@ -45,6 +45,9 @@ const S = {
   members: {}, lastPg: {}, followBlockUntil: 0, pendingPg: null,
   imgs: new Map(), lasers: {}, myLaser: null, connected: false, everConnected: false,
 };
+// ノビノートから開いたとき：?role=teacher / student で役割を決める
+const urlRole = params.get("role");
+if (urlRole === "teacher" || urlRole === "student") S.role = urlRole;
 if (!S.color.pen) S.color.pen = S.role === "teacher" ? COLORS.pen[1][0] : COLORS.pen[0][0];
 
 let app, db, auth;
@@ -1110,6 +1113,9 @@ function main() {
   requestAnimationFrame(frame);
   // 招待リンクで来たら、名前が保存済みならそのまま入る
   const code = (location.hash.slice(1) || "").toUpperCase();
-  if (/^[A-Z2-9]{8}$/.test(code) && S.name && params.has("auto")) $("#joinBtn").click();
+  if (/^[A-Z2-9]{8}$/.test(code) && params.has("auto")) {
+    if (S.name) $("#joinBtn").click();
+    else { $("#nameIn").focus(); $("#joinErr").textContent = "名前を入れて「参加する」を押してください"; }
+  }
 }
 main();
