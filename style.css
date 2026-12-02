@@ -254,3 +254,5 @@ button { font: inherit; color: inherit; }
 #kaiBody .fig svg { width: 100%; height: auto; display: block; }
 #kaiBody .empty { color: var(--sub); padding: 24px 4px; }
 @media (max-width: 640px) { #kaipanel { width: 100vw; top: 45vh; border-left: 0; border-top: 1px solid var(--line); } #hwTitle { display: none; } }
+
+.thumb.off { opacity: .25; cursor: not-allowed; }

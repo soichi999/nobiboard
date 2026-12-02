@@ -209,6 +209,7 @@ const keyOf = (bid, pg) => (pg >= 0 ? `${bid}_p${pg}` : bid);
 function gotoBoard(bid, opts = {}) {
   if (!bid) return;
   if (!opts.remote && coaching() && bid !== teacherNow().bd) { toast("授業中は、先生が開いているボードになります", 2200); return; }
+  if (!opts.remote && opts.pg !== undefined && bid === S.bid && !hwPageOK(opts.pg)) { toast("宿題の問題のページだけ開けます", 1800); return; }
   const b = S.boards.find((x) => x.id === bid);
   const doc = isDoc(b);
   let pg = doc ? (opts.pg ?? S.boardPg.get(bid) ?? 0) : -1;
@@ -257,7 +258,8 @@ function openThumbs() {
   }, { root: grid, rootMargin: "300px" });
   for (let i = 0; i < L.n; i++) {
     const cell = document.createElement("button");
-    cell.className = "thumb" + (i === S.pg ? " cur" : ""); cell.dataset.i = i;
+    cell.className = "thumb" + (i === S.pg ? " cur" : "") + (hwPageOK(i) ? "" : " off"); cell.dataset.i = i;
+    if (!hwPageOK(i)) cell.disabled = true;
     cell.innerHTML = `<img alt=""><span>${i + 1}</span>`;
     cell.querySelector("img").style.aspectRatio = `${W} / ${L.hs[i] || 1414}`;
     cell.onclick = () => { $("#thumbs").hidden = true; gotoPage(i); };
@@ -273,8 +275,8 @@ function renderPageBar() {
   bar.hidden = false;
   const n = S.layout && S.layout.id === S.bid ? S.layout.n : 0;
   $("#pageNum").textContent = n ? `${S.pg + 1} / ${n}` : `${S.pg + 1}`;
-  $("#pagePrev").disabled = S.pg <= 0;
-  $("#pageNext").disabled = !!n && S.pg >= n - 1;
+  $("#pagePrev").disabled = stepPg(-1) === null;
+  $("#pageNext").disabled = stepPg(1) === null;
   hwRender();
   // 相手が別のページを開いているときは「先生のページ」（先生には「生徒のページ」）のボタンを出す
   const o = otherPage(), btn = $("#toOther");
@@ -405,6 +407,21 @@ function hwGo(i, first) {
     addBoard("tpl", { name: t.name, src: HW.src }, pg ?? 0);
   }
   hwRender();
+}
+// 宿題のとき（授業中ではないとき）は、宿題の問題があるページだけ開ける
+function hwLimit() {
+  if (!HW || !hwState.kai || coaching()) return null;
+  const b = curBoard(); if (!b || b.kind !== "tpl" || b.src !== HW.src) return null;
+  const set = new Set();
+  hwState.kai.pages.forEach((ids, p) => { if (ids.some((id) => HW.ids.includes(id))) set.add(p); });
+  return set.size ? set : null;
+}
+function hwPageOK(p) { const L = hwLimit(); return !L || L.has(p); }
+// 今のページから d の向きに、開けるいちばん近いページ（なければ null）
+function stepPg(d) {
+  const n = S.layout && S.layout.id === S.bid ? S.layout.n : Infinity;
+  for (let p = S.pg + d; p >= 0 && p < n; p += d) { if (hwPageOK(p)) return p; if (!hwLimit()) return p; }
+  return null;
 }
 function hwRender() {
   if (!HW) return;
@@ -1498,8 +1515,8 @@ document.addEventListener("keydown", (e) => {
   const t = { p: "pen", h: "hl", e: "eraser", l: "lasso", k: "laser" }[e.key.toLowerCase()];
   if (t) setTool(t);
   if ((e.key === "Backspace" || e.key === "Delete") && S.sel) selDelete();
-  if (e.key === "PageDown" || e.key === "ArrowRight") { if (isDoc(curBoard())) gotoPage(S.pg + 1); }
-  if (e.key === "PageUp" || e.key === "ArrowLeft") { if (isDoc(curBoard())) gotoPage(S.pg - 1); }
+  if (e.key === "PageDown" || e.key === "ArrowRight") { const p = isDoc(curBoard()) ? stepPg(1) : null; if (p !== null) gotoPage(p); }
+  if (e.key === "PageUp" || e.key === "ArrowLeft") { const p = isDoc(curBoard()) ? stepPg(-1) : null; if (p !== null) gotoPage(p); }
 });
 document.addEventListener("keyup", (e) => { if (e.key === " ") spaceDown = false; });
 
@@ -1637,10 +1654,10 @@ const actions = {
   hwNext: () => hwGo(hwState.i + 1),
   hwKai: () => { hwState.open = !hwState.open; if (hwState.open) loadKatex(); kaiShift(); hwRender(); },
   kaiClose: () => { hwState.open = false; kaiShift(); hwRender(); },
-  prevPage: () => gotoPage(S.pg - 1),
+  prevPage: () => { const p = stepPg(-1); if (p !== null) gotoPage(p); },
   thumbs: () => { closePops(); openThumbs(); },
   closeThumbs: () => { $("#thumbs").hidden = true; },
-  nextPage: () => { const n = S.layout ? S.layout.n : 1; if (S.pg < n - 1) gotoPage(S.pg + 1); },
+  nextPage: () => { const p = stepPg(1); if (p !== null) gotoPage(p); },
   shareLink: async () => {
     closePops();
     if (S.role !== "teacher") return;
