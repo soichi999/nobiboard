@@ -127,3 +127,26 @@ button { font: inherit; color: inherit; }
   #pageLabel { min-width: 40px; font-size: 13px; }
 
 }
+
+/* ボードの一覧 */
+.board-btn {
+  display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px 0 8px; margin-left: 2px;
+  border: 0; border-radius: 10px; background: #ecebe6; cursor: pointer; max-width: 260px;
+}
+.board-btn svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.board-btn span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; font-size: 14px; }
+.board-btn:active { background: #dfded8; }
+.ib svg .thick { stroke-width: 3; }
+.ib svg .dot { fill: currentColor; }
+.ib.on svg .dot { fill: #ff2d55; stroke: #ff2d55; }
+#boards { width: min(380px, calc(100vw - 16px)); }
+.pop-title { font-size: 12px; color: var(--sub); margin: 6px 2px 4px; }
+.brow { display: flex; align-items: center; gap: 6px; border-radius: 10px; }
+.brow + .brow { margin-top: 2px; }
+.brow .open { flex: 1; text-align: left; border: 0; background: transparent; padding: 10px; border-radius: 10px; display: flex; align-items: center; gap: 10px; }
+.brow.cur .open { background: #dfe8ff; color: var(--accent); font-weight: 600; }
+.brow .open i { font-style: normal; font-size: 11px; color: var(--sub); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; }
+.brow .del { border: 0; background: transparent; width: 36px; height: 36px; border-radius: 9px; color: #b3412f; }
+.brow .del svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+#boardAdd { display: grid; gap: 6px; }
+#boardAdd button { text-align: left; }

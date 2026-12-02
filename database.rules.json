@@ -10,6 +10,38 @@
           }
         }
       }
+    },
+    "rooms": {
+      "$room": {
+        ".read": "auth != null && $room.matches(/^[A-Za-z0-9_-]{4,64}$/)",
+        ".write": "auth != null && $room.matches(/^[A-Za-z0-9_-]{4,64}$/)",
+        "pdf": {
+          "$b": {
+            "img": {
+              "$i": {
+                ".validate": "newData.isString() && newData.val().length < 1500000"
+              }
+            }
+          }
+        }
+      }
+    },
+    "templates": {
+      ".read": "auth != null",
+      "$src": {
+        ".write": "false",
+        "img": {
+          "$i": {
+            ".validate": "newData.isString() && newData.val().length < 1500000"
+          }
+        }
+      }
+    },
+    "tplIndex": {
+      ".read": "auth != null",
+      "$src": {
+        ".write": "false"
+      }
     }
   }
 }

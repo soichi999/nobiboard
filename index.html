@@ -17,47 +17,41 @@
 <header id="bar">
   <div class="grp">
     <button class="ib" data-act="menu" title="メニュー" aria-label="メニュー">
-      <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <svg viewBox="0 0 24 24"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>
     </button>
+    <button class="board-btn" data-act="boards" title="ボードの一覧" aria-label="ボードの一覧">
+      <svg viewBox="0 0 24 24"><rect x="3.5" y="4" width="7" height="7" rx="1.5"/><rect x="13.5" y="4" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>
+      <span id="boardName">ボード</span>
+    </button>
+  </div>
+  <div class="grp">
     <button class="ib" data-act="undo" title="元に戻す（2本指タップ）" aria-label="元に戻す">
-      <svg viewBox="0 0 24 24"><path d="M9 7L4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 0 12h-2" transform="translate(0,-5)"/></svg>
+      <svg viewBox="0 0 24 24"><path d="M8.5 13.5L4 9l4.5-4.5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
     </button>
     <button class="ib" data-act="redo" title="やり直す（3本指タップ）" aria-label="やり直す">
-      <svg viewBox="0 0 24 24"><path d="M15 7l5 5-5 5"/><path d="M20 12H10a6 6 0 0 0 0 12h2" transform="translate(0,-5)"/></svg>
+      <svg viewBox="0 0 24 24"><path d="M15.5 13.5L20 9l-4.5-4.5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg>
     </button>
   </div>
   <div class="grp tools">
     <button class="ib tool" data-tool="pen" title="ペン (P)" aria-label="ペン">
-      <svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z"/><path d="M14 6l4 4"/></svg>
+      <svg viewBox="0 0 24 24"><path d="M15.5 4.5l4 4L9 19l-5 1 1-5z"/><path d="M13 7l4 4"/></svg>
     </button>
     <button class="ib tool" data-tool="hl" title="蛍光ペン (H)" aria-label="蛍光ペン">
-      <svg viewBox="0 0 24 24"><path d="M5 19h6"/><path d="M8 16l-2-2 9-9 4 4-9 9z"/><path d="M6 14l-2 4 4-2"/></svg>
+      <svg viewBox="0 0 24 24"><path d="M14 3.5l6.5 6.5-7 7-6.5-6.5z"/><path d="M7 10.5L4.5 17l2.5 2.5 6.5-2.5"/><path d="M3 21.5h8" class="thick"/></svg>
     </button>
     <button class="ib tool" data-tool="eraser" title="消しゴム (E)" aria-label="消しゴム">
-      <svg viewBox="0 0 24 24"><path d="M8 20h12"/><path d="M4 15l9-9 6 6-8 8H8z"/><path d="M9 10l6 6"/></svg>
+      <svg viewBox="0 0 24 24"><path d="M14.5 4.5l5 5L11 18H7l-3-3a1.4 1.4 0 0 1 0-2z"/><path d="M9.5 9.5l5 5"/><path d="M11 20.5h9"/></svg>
     </button>
-    <button class="ib tool" data-tool="lasso" title="なげなわ (L)" aria-label="なげなわ">
-      <svg viewBox="0 0 24 24"><path d="M12 4c5 0 8 2.5 8 6s-3.5 6-8 6-8-2.5-8-6 3-6 8-6z" stroke-dasharray="3 2.5"/><path d="M7 15c-1 2 0 4 2 5"/></svg>
+    <button class="ib tool" data-tool="lasso" title="なげなわ（囲んで選ぶ） (L)" aria-label="なげなわ">
+      <svg viewBox="0 0 24 24"><ellipse cx="13" cy="9.5" rx="7.5" ry="5.5" stroke-dasharray="2.6 2.4"/><path d="M8 14c-1.6 1.2-2 3.2-.6 4.4 1 .9 2.6.6 3-.6"/></svg>
     </button>
-    <button class="ib tool" data-tool="laser" title="レーザー（消える指し棒） (K)" aria-label="レーザー">
-      <svg viewBox="0 0 24 24"><circle cx="16" cy="8" r="3"/><path d="M4 20l9-9"/></svg>
+    <button class="ib tool" data-tool="laser" title="消えるペン（書いて少しすると消える） (K)" aria-label="消えるペン">
+      <svg viewBox="0 0 24 24"><path d="M4 20l8.5-8.5"/><circle cx="15.5" cy="8.5" r="2.6" class="dot"/><path d="M15.5 2.5v1.6M21.5 8.5h-1.6M19.7 4.3l-1.1 1.1M19.7 12.7l-1.1-1.1M11.3 4.3l1.1 1.1"/></svg>
     </button>
   </div>
   <div class="grp" id="colors"></div>
   <div class="grp" id="widths"></div>
   <div class="spacer"></div>
-  <div class="grp pager">
-    <button class="ib" data-act="prev" title="前のページ" aria-label="前のページ">
-      <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
-    </button>
-    <span id="pageLabel">–</span>
-    <button class="ib" data-act="next" title="次のページ" aria-label="次のページ">
-      <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
-    </button>
-    <button class="ib" data-act="addPage" title="ページを足す（今のページの後ろ）" aria-label="ページを足す">
-      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-    </button>
-  </div>
 </header>
 <div id="people"><div id="conn" class="conn wait" title="接続の状態"></div><div id="members"></div></div>
 
@@ -72,31 +66,35 @@
 
 <div id="toast" hidden></div>
 
+<div id="boards" class="pop" hidden>
+  <div class="pop-title">ボード</div>
+  <div id="boardList"></div>
+  <div class="pop-title">新しく足す</div>
+  <div id="boardAdd"></div>
+</div>
+
 <div id="menu" class="pop" hidden>
-  <div class="row"><b>招待コード</b> <code id="codeLabel"></code> <button data-act="copyLink">リンクをコピー</button></div>
-  <div class="row"><b>紙</b>
+  <div class="row"><b>相手の端末で開く</b> <button data-act="copyLink">リンクをコピー</button></div>
+  <div class="row" id="bgRow"><b>紙（フリーボード）</b>
     <span class="seg" data-seg="bg">
       <button data-v="blank">白紙</button><button data-v="grid">方眼</button><button data-v="lines">罫線</button><button data-v="dots">ドット</button>
     </span>
   </div>
-  <div class="row"><b>画像</b> <button data-act="addImage">このページに貼る</button> <button data-act="removeImage">外す</button></div>
-  <div class="row"><b>PDF</b> <button data-act="addPdf">読み込む</button> <button data-act="addPdfNoRed">赤字を消して読み込む</button></div>
-  <div class="row small">PDF は1ページずつ、今のページの後ろに足します（今のページが白紙ならそこから）。「赤字を消して」は赤で書いた答えを消して、問題だけにします。</div>
   <div class="row"><b>指で書く</b>
     <span class="seg" data-seg="finger">
       <button data-v="auto">自動</button><button data-v="on">書く</button><button data-v="off">書かない</button>
     </span>
   </div>
   <div class="row small">自動：Apple Pencil を使うと、指はスクロール専用になります（手のひら対策）。</div>
-  <div class="row"><b>ページを相手と合わせる</b>
+  <div class="row"><b>ボードを相手と合わせる</b>
     <span class="seg" data-seg="follow"><button data-v="on">合わせる</button><button data-v="off">合わせない</button></span>
   </div>
-  <div class="row"><button data-act="exportPng">このページを画像で保存</button></div>
-  <div class="row"><button data-act="clearPage" class="warn">このページを全部消す</button> <button data-act="deletePage" class="warn">このページを削除</button></div>
-  <div class="row"><button data-act="leave">ボードを出る</button></div>
+  <div class="row"><button data-act="fit">最初の位置に戻す</button> <button data-act="exportPng">今の画面を画像で保存</button></div>
+  <div class="row"><button data-act="clearBoard" class="warn">このボードの書き込みを全部消す</button></div>
+  <div class="row"><button data-act="profile">名前・役割を変える</button></div>
 </div>
 
-<div id="join" class="overlay">
+<div id="join" class="overlay" hidden>
   <form class="card" id="joinForm" autocomplete="off">
     <h1>ノビボード</h1>
     <p class="sub">先生と生徒で同じ紙に書き込む、リアルタイムのノート</p>
@@ -105,16 +103,12 @@
       <button type="button" data-role="teacher">先生</button>
       <button type="button" data-role="student">生徒</button>
     </div>
-    <label>招待コード <input id="codeIn" maxlength="8" placeholder="8文字" autocapitalize="characters"></label>
-    <button type="submit" class="primary" id="joinBtn">参加する</button>
-    <div class="or">または</div>
-    <button type="button" id="createBtn">新しいボードを作る</button>
+    <button type="submit" class="primary" id="joinBtn">はじめる</button>
     <p class="err" id="joinErr"></p>
   </form>
 </div>
 
 <input type="file" id="file" accept="image/*,application/pdf" hidden>
-<input type="file" id="pdf" accept="application/pdf" hidden>
 <script type="module" src="app.js"></script>
 </body>
 </html>
