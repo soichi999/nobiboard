@@ -55,6 +55,18 @@
   <div class="spacer"></div>
   <button class="share-btn" id="shareBtn" data-act="shareMode" hidden><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span>解説へ</span></button>
 </header>
+<div id="hwbar" hidden>
+  <b id="hwTitle"></b>
+  <button data-act="hwPrev" id="hwPrev" title="前の問題">◀</button>
+  <span id="hwNow"></span>
+  <button data-act="hwNext" id="hwNext" title="次の問題">▶</button>
+  <span class="hwsp"></span>
+  <button data-act="hwKai" id="hwKai" class="hwkai">解説</button>
+</div>
+<aside id="kaipanel" hidden>
+  <div class="kai-head"><div id="kaiTabs"></div><button data-act="kaiClose" class="kai-x" aria-label="解説を閉じる">×</button></div>
+  <div id="kaiBody"></div>
+</aside>
 <div id="people"><div id="conn" class="conn wait" title="接続の状態"></div><div id="members"></div></div>
 
 <div id="pagebar" hidden>
@@ -119,5 +131,6 @@
 
 <input type="file" id="file" accept="image/*,application/pdf" hidden>
 <script type="module" src="app.js"></script>
+<script type="module" src="update.js"></script>
 </body>
 </html>

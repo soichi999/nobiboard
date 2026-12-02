@@ -4,6 +4,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, signInAnonymously, connectAuthEmulator } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getDatabase, connectDatabaseEmulator, ref, onValue, get, set } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 import { firebaseConfig } from "./firebase-config.js";
+import { typeset, drawFig } from "./kai.js";
 
 const params = new URLSearchParams(location.search);
 const hashParams = new URLSearchParams(location.hash.slice(1));
@@ -131,61 +132,6 @@ function renderKai(kai, keys) {
   box.append(tabs, body);
   for (const f of body.querySelectorAll(".fig")) { try { drawFig(f, JSON.parse(f.dataset.fig)); } catch (e) { console.error(e); } }
   typeset(body);
-}
-
-function typeset(el) {
-  if (window.renderMathInElement) {
-    window.renderMathInElement(el, { delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }], throwOnError: false });
-  } else setTimeout(() => typeset(el), 200); // KaTeX の読み込みを待つ
-}
-
-// グラフ：{"x":[x0,x1],"y":[y0,y1],"f":["式"],"dom":[[a,b]],"dots":[[x,y]],"odots":[[x,y]],"labels":[[x,y,"文字"]],"vlines":[a],"hlines":[b]}
-const NS = "http://www.w3.org/2000/svg";
-const FIG_COLORS = ["#005aff", "#ff4b00", "#03af7a", "#990099"];
-function drawFig(el, g) {
-  const [x0, x1] = g.x, [y0, y1] = g.y;
-  const W = 440, H = Math.round(Math.max(220, Math.min(520, W * (y1 - y0) / (x1 - x0))));
-  const pad = 22, sx = (x) => pad + (x - x0) / (x1 - x0) * (W - 2 * pad), sy = (y) => H - pad - (y - y0) / (y1 - y0) * (H - 2 * pad);
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  const add = (tag, at, txt) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (txt != null) e.textContent = txt; svg.appendChild(e); return e; };
-  const defs = add("defs", {});
-  defs.innerHTML = `<clipPath id="cp"><rect x="${pad}" y="${pad}" width="${W - 2 * pad}" height="${H - 2 * pad}"/></clipPath><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#333"/></marker>`;
-  // 目もり（1ずつ。広いときは間引く）
-  const step = (r) => (r <= 12 ? 1 : r <= 30 ? 5 : 10);
-  const stx = step(x1 - x0), sty = step(y1 - y0);
-  for (let x = Math.ceil(x0 / stx) * stx; x <= x1; x += stx) if (x !== 0) {
-    add("line", { x1: sx(x), y1: pad, x2: sx(x), y2: H - pad, stroke: "#eee" });
-    if (y0 <= 0 && 0 <= y1) add("text", { x: sx(x), y: sy(0) + 15, "font-size": 11, "text-anchor": "middle", fill: "#777" }, x);
-  }
-  for (let y = Math.ceil(y0 / sty) * sty; y <= y1; y += sty) if (y !== 0) {
-    add("line", { x1: pad, y1: sy(y), x2: W - pad, y2: sy(y), stroke: "#eee" });
-    if (x0 <= 0 && 0 <= x1) add("text", { x: sx(0) - 5, y: sy(y) + 4, "font-size": 11, "text-anchor": "end", fill: "#777" }, y);
-  }
-  if (y0 <= 0 && 0 <= y1) add("line", { x1: pad - 8, y1: sy(0), x2: W - pad + 12, y2: sy(0), stroke: "#333", "stroke-width": 1.3, "marker-end": "url(#ar)" });
-  if (x0 <= 0 && 0 <= x1) add("line", { x1: sx(0), y1: H - pad + 8, x2: sx(0), y2: pad - 12, stroke: "#333", "stroke-width": 1.3, "marker-end": "url(#ar)" });
-  if (y0 <= 0 && 0 <= y1) add("text", { x: W - 6, y: sy(0) - 6, "font-size": 13, "text-anchor": "end", "font-style": "italic" }, "x");
-  if (x0 <= 0 && 0 <= x1) { add("text", { x: sx(0) + 6, y: 14, "font-size": 13, "font-style": "italic" }, "y"); add("text", { x: sx(0) - 5, y: sy(0) + 15, "font-size": 12, "text-anchor": "end" }, "O"); }
-  for (const v of g.vlines || []) add("line", { x1: sx(v), y1: pad, x2: sx(v), y2: H - pad, stroke: "#888", "stroke-dasharray": "5 4" });
-  for (const v of g.hlines || []) add("line", { x1: pad, y1: sy(v), x2: W - pad, y2: sy(v), stroke: "#888", "stroke-dasharray": "5 4" });
-  (g.f || []).forEach((expr, i) => {
-    const fn = new Function("x", `with (Math) { return (${expr}); }`); // 解説ファイルの式（自分たちで書いたもの）
-    const [a, b] = (g.dom && g.dom[i]) || [x0, x1];
-    const N = 800, jump = (y1 - y0) * 0.2;
-    let d = "", prev = null;
-    for (let k = 0; k <= N; k++) {
-      const x = a + (b - a) * k / N; let y;
-      try { y = fn(x); } catch { y = NaN; }
-      if (!isFinite(y) || y < y0 - (y1 - y0) || y > y1 + (y1 - y0)) { prev = null; continue; }
-      d += (prev === null || Math.abs(y - prev) > jump ? "M" : "L") + sx(x).toFixed(1) + "," + sy(y).toFixed(1);
-      prev = y;
-    }
-    add("path", { d, fill: "none", stroke: FIG_COLORS[i % FIG_COLORS.length], "stroke-width": 2.6, "clip-path": "url(#cp)", "stroke-linejoin": "round" });
-  });
-  for (const [x, y] of g.dots || []) add("circle", { cx: sx(x), cy: sy(y), r: 4.5, fill: "#1f2328" });
-  for (const [x, y] of g.odots || []) add("circle", { cx: sx(x), cy: sy(y), r: 4.5, fill: "#fff", stroke: "#1f2328", "stroke-width": 1.8 });
-  for (const [x, y, t] of g.labels || []) add("text", { x: sx(x) + 6, y: sy(y) - 6, "font-size": 13, fill: "#1f2328" }, t);
-  el.appendChild(svg);
 }
 
 $("#prev").onclick = () => { st.follow = false; st.pg--; render(); };

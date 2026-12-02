@@ -9,6 +9,7 @@ import {
   onChildChanged, onChildRemoved, onDisconnect, serverTimestamp, goOnline, goOffline, runTransaction,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 import { firebaseConfig } from "./firebase-config.js";
+import { loadKatex, loadKaisetsu, renderItem } from "./kai.js";
 const FIRESTORE_LITE = "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-lite.js";
 
 // ---------- 定数 ----------
@@ -160,6 +161,7 @@ async function enterRoom() {
       S.bid = null; gotoBoard(pick.id, { remote: true });
     }
     dirtyBase = true; renderBoardName(); renderBoardList(); syncMenu();
+    if (HW && !hwStarted) { hwStarted = true; hwStart(); }
   }));
   unsubs.push(onValue(rref("who"), (snap) => { S.members = snap.val() || {}; onMembers(); }));
   unsubs.push(onValue(rref("share/mode"), (snap) => { shareMode = snap.val() === "a" ? "a" : "q"; renderShareBtn(); }));
@@ -273,6 +275,7 @@ function renderPageBar() {
   $("#pageNum").textContent = n ? `${S.pg + 1} / ${n}` : `${S.pg + 1}`;
   $("#pagePrev").disabled = S.pg <= 0;
   $("#pageNext").disabled = !!n && S.pg >= n - 1;
+  hwRender();
   // 相手が別のページを開いているときは「先生のページ」（先生には「生徒のページ」）のボタンを出す
   const o = otherPage(), btn = $("#toOther");
   btn.hidden = !o;
@@ -304,8 +307,9 @@ function pageImage(base, i) {
   }
   return e.img;
 }
-function addBoard(kind, extra = {}) {
+function addBoard(kind, extra = {}, pg) {
   const id = push(rref("boards")).key;
+  if (pg !== undefined) S.boardPg.set(id, pg);
   const o = Math.max(0, ...S.boards.map((b) => b.o || 0)) + 1;
   S.pendingBd = id;
   S.followBlockUntil = performance.now() + 1200;
@@ -365,6 +369,81 @@ function renderBoardList() {
   for (const t of TEMPLATES) if (S.tplIndex[t.src]) mk("＋ " + t.name, () => addBoard("tpl", { name: t.name, src: t.src }));
   mk("＋ PDF・画像から", () => { pickNoRed = false; $("#file").click(); });
   mk("＋ PDF・画像から（赤字の答えを消す）", () => { pickNoRed = true; $("#file").click(); });
+}
+
+// ---------- 宿題（ノビノートから ?hw=1a:C3,C4,C5 で開く） ----------
+// その教材の問題ボードの、最初の問題のページを開く。上に細い帯、右に解説パネル（問題ごとのタブ）
+const HW = (() => {
+  const v = qp("hw"); if (!v) return null;
+  const [src, list] = v.split(":");
+  const ids = (list || "").split(",").map((x) => x.trim()).filter((x) => /^[A-Z][0-9]{1,3}$/.test(x));
+  return TEMPLATES.find((t) => t.src === src) && ids.length ? { src, ids } : null;
+})();
+let hwStarted = false;
+const hwState = { i: 0, kai: null, open: false, tab: null };
+const hwLabel = (id) => { const it = hwState.kai && hwState.kai.items[id]; return (it ? it.t : id.replace(/^([A-Z])/, "$1 問")).replace(/\s+/g, ""); };
+function hwPageOf(id) {
+  const k = hwState.kai; if (!k) return undefined;
+  const p = k.pages.findIndex((ids) => ids.includes(id));
+  return p < 0 ? undefined : (k.qp ? k.qp[p] : p);
+}
+async function hwStart() {
+  hwState.kai = await loadKaisetsu(HW.src);
+  $("#hwbar").hidden = false; resize();
+  hwGo(0, true);
+}
+// 宿題の i 番目の問題のページへ（授業中の生徒は先生のボードが優先）
+function hwGo(i, first) {
+  hwState.i = Math.max(0, Math.min(HW.ids.length - 1, i));
+  const id = HW.ids[hwState.i], pg = hwPageOf(id);
+  hwState.tab = id;
+  if (coaching()) { hwRender(); return; }
+  const b = S.boards.find((x) => x.kind === "tpl" && x.src === HW.src);
+  if (b) gotoBoard(b.id, { pg: pg ?? (first ? 0 : S.pg) });
+  else if (S.tplIndex[HW.src] || first) {
+    const t = TEMPLATES.find((x) => x.src === HW.src);
+    addBoard("tpl", { name: t.name, src: HW.src }, pg ?? 0);
+  }
+  hwRender();
+}
+function hwRender() {
+  if (!HW) return;
+  const ids = HW.ids;
+  $("#hwTitle").textContent = `宿題　${hwLabel(ids[0])}${ids.length > 1 ? "〜" + hwLabel(ids[ids.length - 1]) : ""}`;
+  $("#hwNow").textContent = `${hwLabel(ids[hwState.i])}（${hwState.i + 1}/${ids.length}）`;
+  $("#hwPrev").disabled = hwState.i <= 0;
+  $("#hwNext").disabled = hwState.i >= ids.length - 1;
+  $("#hwKai").classList.toggle("on", hwState.open);
+  $("#kaipanel").hidden = !hwState.open;
+  if (hwState.open) renderKaiPanel();
+}
+// 解説パネルを開いたら、紙を左の空いている所に寄せる（閉じたら戻す）
+function kaiShift() {
+  if (hwState.open) {
+    hwState.prevX = S.view.x;
+    const avail = vw - Math.min(Math.max(300, vw * 0.34), 560);
+    if (avail > 200) S.view.x = Math.min(S.view.x, Math.max(8, (avail - W * S.view.s) / 2));
+  } else if (hwState.prevX != null) { S.view.x = hwState.prevX; hwState.prevX = null; }
+  dirtyBase = dirtyLive = true;
+}
+function renderKaiPanel() {
+  const k = hwState.kai, tabs = $("#kaiTabs"), body = $("#kaiBody");
+  tabs.innerHTML = "";
+  if (!k) { body.innerHTML = '<div class="empty">この教材の解説は準備中です</div>'; return; }
+  const b = curBoard();
+  const keys = b && b.kind === "tpl" && b.src === HW.src && S.pg >= 0 ? (k.pages[S.pg] || []) : [];
+  if (!keys.length) { body.innerHTML = '<div class="empty">このページの解説はありません</div>'; return; }
+  if (!keys.includes(hwState.tab)) hwState.tab = keys[0];
+  for (const id of keys) {
+    const t = document.createElement("button");
+    t.textContent = hwLabel(id).replace(/^[A-Z]/, "");
+    t.className = id === hwState.tab ? "on" : "";
+    if (HW.ids.includes(id)) t.classList.add("hw");
+    t.onclick = () => { hwState.tab = id; renderKaiPanel(); };
+    tabs.appendChild(t);
+  }
+  renderItem(body, k.items[hwState.tab]);
+  body.scrollTop = 0;
 }
 
 // ---------- 参加者・ボード合わせ・消えるペン・カーソル ----------
@@ -456,6 +535,9 @@ function resize() {
   vw = stage.clientWidth; vh = stage.clientHeight;
   for (const c of [baseC, liveC]) { c.width = Math.round(vw * dpr); c.height = Math.round(vh * dpr); }
   topInset = $("#bar").getBoundingClientRect().bottom;
+  document.documentElement.style.setProperty("--bar-h", topInset + "px");
+  if (!$("#hwbar").hidden) topInset = $("#hwbar").getBoundingClientRect().bottom;
+  document.documentElement.style.setProperty("--panel-top", topInset + "px");
   if (!S.fitted) fitView();
   dirtyBase = dirtyLive = true;
 }
@@ -1550,6 +1632,10 @@ const actions = {
   fit: () => { closePops(); fitView(); },
   addPdf: () => { closePops(); pickNoRed = false; $("#file").click(); },
   shareMode: toggleShareMode,
+  hwPrev: () => hwGo(hwState.i - 1),
+  hwNext: () => hwGo(hwState.i + 1),
+  hwKai: () => { hwState.open = !hwState.open; if (hwState.open) loadKatex(); kaiShift(); hwRender(); },
+  kaiClose: () => { hwState.open = false; kaiShift(); hwRender(); },
   prevPage: () => gotoPage(S.pg - 1),
   thumbs: () => { closePops(); openThumbs(); },
   closeThumbs: () => { $("#thumbs").hidden = true; },
