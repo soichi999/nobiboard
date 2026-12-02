@@ -27,7 +27,8 @@ const TEMPLATES = [
 ];
 // 色覚の違いがあっても見分けやすい配色（カラーユニバーサルデザイン推奨配色をもとに）
 const COLORS = {
-  pen: [["#1f2328", "黒"], ["#ff4b00", "赤"], ["#005aff", "青"], ["#03af7a", "緑"], ["#990099", "紫"]],
+  // 黒・赤・青・黄は必ず置く色
+  pen: [["#1f2328", "黒"], ["#ff4b00", "赤"], ["#005aff", "青"], ["#f2b700", "黄"], ["#03af7a", "緑"]],
   hl: [["#ffe14d", "黄"], ["#8ec8ff", "水色"], ["#ffa6d5", "ピンク"], ["#9be7a7", "緑"], ["#ffc266", "オレンジ"]],
 };
 const WIDTHS = { pen: [1.8, 3.2, 6], hl: [16, 26, 40], eraser: [10, 24, 48] };
@@ -56,7 +57,7 @@ const S = {
   view: { s: 1, x: 0, y: 0 },
   undo: [], redo: [],
   drawing: null, sel: null, lasso: null, erase: null, move: null,
-  penSeen: false, laserMode: store.get("laserMode", "trail"), eraseMode: store.get("eraseMode", "part"), fingerMode: store.get("finger", "auto"), follow: store.get("follow", "on"),
+  penSeen: false, scribble: store.get("scribble", "on"), laserMode: store.get("laserMode", "trail"), eraseMode: store.get("eraseMode", "part"), fingerMode: store.get("finger", "auto"), follow: store.get("follow", "on"),
   members: {}, lastBd: {}, followBlockUntil: 0, pendingBd: null,
   imgs: new Map(), tplIndex: {}, lasers: {}, myLaser: null, cursors: {}, myCursor: null, cursorAt: 0, cursorN: 0,
   connected: false, everConnected: false,
@@ -106,7 +107,9 @@ function decode(str) {
 }
 const chunkKey = (n) => "a" + String(n).padStart(5, "0");
 function toData(s, pts = s.pts, v = s.v) {
-  return { u: s.u, k: s.k, c: s.c, w: s.w, pr: s.pr ? 1 : 0, v, d: true, p: { [chunkKey(0)]: encode(pts) } };
+  const d = { u: s.u, k: s.k, c: s.c, w: s.w, pr: s.pr ? 1 : 0, v, d: true, p: { [chunkKey(0)]: encode(pts) } };
+  if (s.sh) d.sh = 1; // 図形（角をとがらせて描く）
+  return d;
 }
 
 // ---------- 受信（相手と自分の書き込み） ----------
@@ -117,7 +120,7 @@ function onInk(snap) {
   const ver = v.v || 0;
   if (s && s.local && s.v === ver) return; // 自分が書いた線のこだま
   if (!s || s.v !== ver) {
-    s = { id, u: v.u, k: v.k, c: v.c, w: v.w, pr: !!v.pr, v: ver, d: false, pts: [], keys: 0 };
+    s = { id, u: v.u, k: v.k, c: v.c, w: v.w, pr: !!v.pr, sh: !!v.sh, v: ver, d: false, pts: [], keys: 0 };
     S.strokes.set(id, s);
   }
   s.c = v.c; s.w = v.w;
@@ -233,6 +236,34 @@ function gotoBoard(bid, opts = {}) {
   setPresence({ bd: bid, pg });
 }
 function gotoPage(pg) { if (S.bid) gotoBoard(S.bid, { pg }); }
+// ページ一覧（サムネイル）
+const urlCache = new Map();
+function pageUrl(base, i) {
+  const k = base + "/" + i;
+  if (!urlCache.has(k)) urlCache.set(k, get(ref(db, `${base}/img/${i}`)).then((s) => s.val()).catch(() => null));
+  return urlCache.get(k);
+}
+function openThumbs() {
+  const L = S.layout; if (!L || L.id !== S.bid) return;
+  const grid = $("#thumbGrid"); grid.innerHTML = "";
+  const io = new IntersectionObserver((ents) => {
+    for (const en of ents) if (en.isIntersecting) {
+      const img = en.target.querySelector("img"); io.unobserve(en.target);
+      pageUrl(L.base, +en.target.dataset.i).then((u) => { if (u) img.src = u; });
+    }
+  }, { root: grid, rootMargin: "300px" });
+  for (let i = 0; i < L.n; i++) {
+    const cell = document.createElement("button");
+    cell.className = "thumb" + (i === S.pg ? " cur" : ""); cell.dataset.i = i;
+    cell.innerHTML = `<img alt=""><span>${i + 1}</span>`;
+    cell.querySelector("img").style.aspectRatio = `${W} / ${L.hs[i] || 1414}`;
+    cell.onclick = () => { $("#thumbs").hidden = true; gotoPage(i); };
+    grid.appendChild(cell); io.observe(cell);
+  }
+  $("#thumbTitle").textContent = curBoard().name;
+  $("#thumbs").hidden = false;
+  const cur = grid.children[S.pg]; if (cur) cur.scrollIntoView({ block: "center" });
+}
 function renderPageBar() {
   const bar = $("#pagebar"), b = curBoard();
   if (!isDoc(b)) { bar.hidden = true; return; }
@@ -442,6 +473,15 @@ function inkShape(s, pts) {
     return [{ fill: true, path }];
   }
   const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  if (s.sh) {
+    // 図形：点をまっすぐつなぎ、角はとがらせる（閉じた形は閉じる）
+    const path = new Path2D();
+    path.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < n; i++) path.lineTo(pts[i][0], pts[i][1]);
+    const closed = Math.hypot(pts[0][0] - pts[n - 1][0], pts[0][1] - pts[n - 1][1]) < 1;
+    if (closed) path.closePath();
+    return [{ w: s.k === "hl" ? s.w : widthAt(s, pts[0][2]), path, sharp: true }];
+  }
   if (s.k === "hl") {
     const path = new Path2D();
     path.moveTo(pts[0][0], pts[0][1]);
@@ -479,7 +519,10 @@ function drawInk(ctx, s, shape) {
   ctx.strokeStyle = s.c; ctx.fillStyle = s.c;
   for (const part of shape) {
     if (part.fill) ctx.fill(part.path);
-    else { ctx.lineWidth = part.w; ctx.stroke(part.path); }
+    else {
+      if (part.sharp) { ctx.lineJoin = "miter"; ctx.miterLimit = 10; } else ctx.lineJoin = "round";
+      ctx.lineWidth = part.w; ctx.stroke(part.path);
+    }
   }
   ctx.restore();
 }
@@ -629,7 +672,7 @@ function drawLive() {
   }
   // 動かしている選択
   if (S.move && S.sel) {
-    c.save(); c.translate(S.move.dx, S.move.dy);
+    c.save(); applySelTransform(c, S.move);
     for (const pass of ["hl", "pen"]) for (const id of S.sel.ids) {
       const s = S.strokes.get(id); if (s && s.k === pass) drawInk(c, s, strokeShape(s));
     }
@@ -644,12 +687,25 @@ function drawLive() {
   }
   // 選択の枠
   if (S.sel) {
-    const [x0, y0, x1, y1] = S.sel.bb, d = S.move ? [S.move.dx, S.move.dy] : [0, 0];
-    c.setLineDash([6 / v.s, 4 / v.s]); c.lineWidth = 1.5 / v.s; c.strokeStyle = "#005aff";
+    const [x0, y0, x1, y1] = S.sel.bb;
+    c.save();
+    if (S.move) applySelTransform(c, S.move);
+    const lw = 1.5 / v.s / (S.move && S.move.mode === "scale" ? S.move.k : 1);
+    c.setLineDash([6 / v.s, 4 / v.s]); c.lineWidth = lw; c.strokeStyle = "#005aff";
     c.fillStyle = "rgba(0,90,255,.06)";
-    c.fillRect(x0 + d[0], y0 + d[1], x1 - x0, y1 - y0);
-    c.strokeRect(x0 + d[0], y0 + d[1], x1 - x0, y1 - y0);
+    c.fillRect(x0, y0, x1 - x0, y1 - y0);
+    c.strokeRect(x0, y0, x1 - x0, y1 - y0);
     c.setLineDash([]);
+    c.restore();
+    if (!S.move) {
+      // 取っ手：右下＝大きさ、上＝回転
+      const r = 7 / v.s, ry = y0 - 30 / v.s, cx = (x0 + x1) / 2;
+      c.strokeStyle = "#005aff"; c.lineWidth = 1.5 / v.s;
+      c.beginPath(); c.moveTo(cx, y0); c.lineTo(cx, ry); c.stroke();
+      for (const [hx, hy] of [[x1, y1], [cx, ry]]) {
+        c.fillStyle = "#fff"; c.beginPath(); c.arc(hx, hy, r, 0, Math.PI * 2); c.fill(); c.stroke();
+      }
+    }
   }
   // 消しゴムの円
   if (S.erase && S.erase.cur) {
@@ -713,7 +769,7 @@ function flushStroke(final, D = S.drawing) {
   if (D.rewrite) {
     // 図形に直したときは、線を丸ごと書きかえる（版を上げると相手も読み直す）
     D.rewrite = false;
-    upd.p = { [chunkKey(0)]: encode(s.pts) }; upd.v = s.v;
+    upd.p = { [chunkKey(0)]: encode(s.pts) }; upd.v = s.v; if (s.sh) upd.sh = 1;
     D.sent = s.pts.length; D.seq = 1;
   }
   if (D.sent < s.pts.length) {
@@ -738,8 +794,56 @@ function endStroke(cancel) {
   D.pred = [];
   flushStroke(true, D);
   D.s.d = true;
+  if (D.s.k === "pen" && !D.snapped && S.scribble === "on" && scribbleErase(D)) { dirtyBase = dirtyLive = true; return; }
   pushUndo({ t: "add", key: D.key, bid: D.bid, pg: D.pg, items: [{ id: D.s.id, data: toData(D.s) }] });
   dirtyBase = dirtyLive = true;
+}
+
+// ---------- ぐしゃぐしゃ書いて消す ----------
+// ペンで同じ所を何度も行き来すると、その下の線を消す（ぐしゃぐしゃの線も消える）
+function isScribble(pts) {
+  if (pts.length < 12) return false;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, len = 0;
+  for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+  for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  const diag = Math.hypot(x1 - x0, y1 - y0);
+  if (diag < 15 || len < diag * 3.2) return false;
+  // 一定の間隔に並べ直して、折り返し（120度以上の向きの変化）を数える
+  const step = Math.max(2, diag / 25), rs = [pts[0]];
+  for (const p of pts) { const q = rs[rs.length - 1]; if (Math.hypot(p[0] - q[0], p[1] - q[1]) >= step) rs.push(p); }
+  let turns = 0;
+  for (let i = 2; i < rs.length; i++) {
+    const ax = rs[i - 1][0] - rs[i - 2][0], ay = rs[i - 1][1] - rs[i - 2][1], bx = rs[i][0] - rs[i - 1][0], by = rs[i][1] - rs[i - 1][1];
+    const cos = (ax * bx + ay * by) / (Math.hypot(ax, ay) * Math.hypot(bx, by) || 1);
+    if (cos < -0.5) turns++;
+  }
+  return turns >= 5;
+}
+function scribbleErase(D) {
+  const sc = D.s;
+  if (!isScribble(sc.pts)) return false;
+  const bb = bbox(sc), pad = 4;
+  const targets = [];
+  for (const s of S.strokes.values()) {
+    if (s === sc || !s.d || !s.pts.length) continue;
+    let inside = 0;
+    for (const p of s.pts) if (p[0] >= bb[0] - pad && p[0] <= bb[2] + pad && p[1] >= bb[1] - pad && p[1] <= bb[3] + pad) inside++;
+    if (inside / s.pts.length < 0.5) continue;
+    // ぐしゃぐしゃの線の近くを通っているか
+    let near = false;
+    for (let i = 0; i < s.pts.length && !near; i += 2) for (let j = 1; j < sc.pts.length; j++) {
+      if (distSeg(s.pts[i][0], s.pts[i][1], sc.pts[j - 1][0], sc.pts[j - 1][1], sc.pts[j][0], sc.pts[j][1]) < sc.w * 2 + s.w + 4) { near = true; break; }
+    }
+    if (near) targets.push(s);
+  }
+  if (!targets.length) return false;
+  const upd = { [inkPath(D.key, sc.id)]: null }, items = [];
+  S.strokes.delete(sc.id);
+  for (const s of targets) { items.push({ id: s.id, before: toData(s), after: null }); upd[inkPath(D.key, s.id)] = null; S.strokes.delete(s.id); }
+  roomUpdate(upd);
+  pushUndo({ t: "multi", key: D.key, bid: D.bid, pg: D.pg, items });
+  toast(`${targets.length}本の線を消しました（元に戻すで戻せます）`, 1500);
+  return true;
 }
 
 // ---------- 図形の補正（描いてペン先を止めると、きれいな形になる） ----------
@@ -753,6 +857,7 @@ function trySnap() {
   s.pts = shape.map(([x, y]) => [x, y, pr]);
   s.shape = null; s.bb = null;
   s.v = (s.v || 0) + 1;
+  s.sh = true;
   D.snapped = true; D.rewrite = true; D.pred = [];
   flushStroke(false); lastFlush = performance.now();
   dirtyLive = true;
@@ -787,7 +892,7 @@ function recognize(raw) {
   // まっすぐな線
   let dev = 0;
   for (const p of pts) dev = Math.max(dev, distSeg(p[0], p[1], A[0], A[1], B[0], B[1]));
-  if (gap > len * 0.85 && dev < Math.max(3, gap * 0.06)) return lineFill(A, B);
+  if (gap > len * 0.85 && dev < Math.max(3, gap * 0.06)) return [A, B];
   // 閉じた形（始まりと終わりが近い）
   if (gap > Math.max(diag * 0.3, 12)) return null;
   // 角を数えて、三角形・四角形
@@ -811,9 +916,8 @@ function recognize(raw) {
       const axis = vs.every((p, i) => { const q = vs[(i + 1) % 4]; const ang = Math.abs(Math.atan2(q[1] - p[1], q[0] - p[0])) % (Math.PI / 2); return ang < 0.2 || ang > Math.PI / 2 - 0.2; });
       if (axis) vs = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
     }
-    let out = [];
-    for (let i = 0; i < vs.length; i++) out = out.concat(lineFill(vs[i], vs[(i + 1) % vs.length], 16).slice(i ? 1 : 0));
-    return out;
+    // 角の点だけにする（まっすぐな辺・とがった角）。最後に始めの点へ戻って閉じる
+    return vs.concat([vs[0]]);
   }
   // 円・だ円（枠の中心と半径で、どれだけ合うか）
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
@@ -827,7 +931,8 @@ function recognize(raw) {
   const out = [];
   // 書き始めの角度から一周する
   const t0 = Math.atan2((A[1] - cy) / b, (A[0] - cx) / a);
-  for (let i = 0; i <= 72; i++) { const t = t0 + (i / 72) * Math.PI * 2; out.push([cx + a * Math.cos(t), cy + b * Math.sin(t)]); }
+  for (let i = 0; i < 96; i++) { const t = t0 + (i / 96) * Math.PI * 2; out.push([cx + a * Math.cos(t), cy + b * Math.sin(t)]); }
+  out.push(out[0].slice());
   return out;
 }
 
@@ -871,7 +976,7 @@ function eraseAlong(a, b) {
     const flush = () => {
       if (run.length >= 2) {
         const id = push(rref(inkPath(S.key))).key;
-        const piece = { id, u: s.u, k: s.k, c: s.c, w: s.w, pr: s.pr, v: 0, d: true, pts: run, keys: 1, local: true };
+        const piece = { id, u: s.u, k: s.k, c: s.c, w: s.w, pr: s.pr, sh: s.sh, v: 0, d: true, pts: run, keys: 1, local: true };
         S.strokes.set(id, piece);
         const data = toData(piece);
         E.added.set(id, data);
@@ -918,31 +1023,64 @@ function selBox(ids) {
   for (const id of ids) { const s = S.strokes.get(id); if (!s) continue; const b = bbox(s); x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]); }
   return [x0 - 6, y0 - 6, x1 + 6, y1 + 6];
 }
-function setSel(ids) { S.sel = { ids, bb: selBox(ids) }; $("#selmenu").hidden = false; placeSelMenu(); dirtyLive = true; }
+function setSel(ids) {
+  S.sel = { ids, bb: selBox(ids) }; $("#selmenu").hidden = false; $("#selColors").hidden = true;
+  const box = $("#selColors"); box.innerHTML = "";
+  for (const [c, name] of COLORS.pen) {
+    const b = document.createElement("button"); b.className = "sw"; b.style.background = c; b.title = name; b.setAttribute("aria-label", name);
+    b.onclick = () => selColor(c); box.appendChild(b);
+  }
+  placeSelMenu(); dirtyLive = true;
+}
 function clearSel() { if (!S.sel) return; S.sel = null; S.move = null; $("#selmenu").hidden = true; dirtyBase = dirtyLive = true; }
 function placeSelMenu() {
   if (!S.sel) return;
-  const d = S.move ? [S.move.dx, S.move.dy] : [0, 0];
+  const d = S.move && S.move.mode === "move" ? [S.move.dx, S.move.dy] : [0, 0];
   const [x0, y0, x1] = S.sel.bb;
   const [sx, sy] = toScreen((x0 + x1) / 2 + d[0], y0 + d[1]);
   const m = $("#selmenu");
   m.style.left = Math.min(Math.max(sx, 90), vw - 90) + "px";
-  m.style.top = Math.max(sy, topInset + 50) + "px";
+  // 上（回転の取っ手のさらに上）に出す。上に入らないときは枠の下に出す
+  const below = toScreen(0, S.sel.bb[3] + d[1])[1] + 14 + m.offsetHeight + 10;
+  m.style.top = (sy - 34 - m.offsetHeight - 10 < topInset ? below : sy - 34) + "px";
 }
 function inSel(p) {
   if (!S.sel) return false;
   const [x0, y0, x1, y1] = S.sel.bb;
   return p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1;
 }
+// なげなわで選んだものを、動かす・大きさを変える・回す
+function applySelTransform(c, M) {
+  if (M.mode === "move") c.translate(M.dx, M.dy);
+  else if (M.mode === "scale") { c.translate(M.x0, M.y0); c.scale(M.k, M.k); c.translate(-M.x0, -M.y0); }
+  else if (M.mode === "rotate") { c.translate(M.cx, M.cy); c.rotate(M.a); c.translate(-M.cx, -M.cy); }
+}
+function selTransformPoint(M, p) {
+  if (M.mode === "move") return [p[0] + M.dx, p[1] + M.dy, p[2]];
+  if (M.mode === "scale") return [M.x0 + (p[0] - M.x0) * M.k, M.y0 + (p[1] - M.y0) * M.k, p[2]];
+  const cos = Math.cos(M.a), sin = Math.sin(M.a), x = p[0] - M.cx, y = p[1] - M.cy;
+  return [M.cx + x * cos - y * sin, M.cy + x * sin + y * cos, p[2]];
+}
+function selHandle(e) {
+  if (!S.sel) return null;
+  const [x0, y0, x1, y1] = S.sel.bb;
+  const r = stage.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const [ax, ay] = toScreen(x1, y1), [bx, by] = toScreen((x0 + x1) / 2, y0);
+  if (Math.hypot(mx - ax, my - ay) < 18) return "scale";
+  if (Math.hypot(mx - bx, my - (by - 30)) < 18) return "rotate";
+  return null;
+}
 function endMove() {
   const M = S.move; S.move = null;
   if (!M || !S.sel) return;
-  if (Math.hypot(M.dx, M.dy) < 0.5) { dirtyBase = dirtyLive = true; return; }
+  const still = M.mode === "move" ? Math.hypot(M.dx, M.dy) < 0.5 : M.mode === "scale" ? Math.abs(M.k - 1) < 0.01 : Math.abs(M.a) < 0.01;
+  if (still) { dirtyBase = dirtyLive = true; return; }
   const upd = {}, items = [];
   for (const id of S.sel.ids) {
     const s = S.strokes.get(id); if (!s) continue;
     const before = toData(s);
-    const after = toData(s, s.pts.map((p) => [p[0] + M.dx, p[1] + M.dy, p[2]]), (s.v || 0) + 1);
+    const w = M.mode === "scale" ? Math.max(0.5, s.w * M.k) : s.w;
+    const after = toData({ ...s, w }, s.pts.map((p) => selTransformPoint(M, p)), (s.v || 0) + 1);
     items.push({ id, before, after });
     upd[inkPath(S.key, id)] = after;
   }
@@ -958,6 +1096,18 @@ function selDelete() {
   clearSel();
   roomUpdate(upd);
   pushUndo({ t: "multi", key: S.key, bid: S.bid, pg: S.pg, items });
+}
+function selColor(c) {
+  if (!S.sel) return;
+  const upd = {}, items = [];
+  for (const id of S.sel.ids) {
+    const s = S.strokes.get(id); if (!s) continue;
+    const after = toData({ ...s, c }, s.pts, (s.v || 0) + 1);
+    items.push({ id, before: toData(s), after }); upd[inkPath(S.key, id)] = after;
+  }
+  roomUpdate(upd);
+  pushUndo({ t: "multi", key: S.key, bid: S.bid, pg: S.pg, items });
+  $("#selColors").hidden = true;
 }
 function selDuplicate() {
   if (!S.sel) return;
@@ -1069,7 +1219,15 @@ function startTool(e) {
   if (!S.bid) return;
   const p = toPage(e);
   active = { id: e.pointerId, type: e.pointerType, mode: null };
-  if (S.tool === "lasso" && inSel(p)) { active.mode = "move"; S.move = { start: p, dx: 0, dy: 0 }; dirtyBase = true; return; }
+  if (S.tool === "lasso" && S.sel) {
+    const h = selHandle(e);
+    if (h || inSel(p)) {
+      const [x0, y0, x1, y1] = S.sel.bb;
+      active.mode = "move";
+      S.move = { mode: h || "move", start: p, dx: 0, dy: 0, k: 1, a: 0, x0, y0, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
+      dirtyBase = true; return;
+    }
+  }
   clearSel();
   if (S.tool === "pen" || S.tool === "hl") { active.mode = "draw"; beginStroke(e); }
   else if (S.tool === "eraser") { active.mode = "erase"; S.erase = { last: p, cur: p, orig: new Map(), added: new Map(), whole: S.eraseMode === "whole" }; eraseAlong(p, p); }
@@ -1089,7 +1247,16 @@ function moveTool(e) {
   const p = toPage(e);
   if (m === "erase") { eraseAlong(S.erase.last, p); S.erase.last = p; S.erase.cur = p; }
   else if (m === "lasso") { const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : []; for (const ev of (evs.length ? evs : [e])) S.lasso.push(toPage(ev)); }
-  else if (m === "move") { S.move.dx = p[0] - S.move.start[0]; S.move.dy = p[1] - S.move.start[1]; }
+  else if (m === "move") {
+    const M = S.move;
+    if (M.mode === "move") { M.dx = p[0] - M.start[0]; M.dy = p[1] - M.start[1]; }
+    else if (M.mode === "scale") {
+      const d0 = (M.start[0] - M.x0) + (M.start[1] - M.y0);
+      M.k = Math.max(0.15, Math.min(8, ((p[0] - M.x0) + (p[1] - M.y0)) / (d0 || 1)));
+    } else if (M.mode === "rotate") {
+      M.a = Math.atan2(p[1] - M.cy, p[0] - M.cx) - Math.atan2(M.start[1] - M.cy, M.start[0] - M.cx);
+    }
+  }
   else if (m === "laser") { laserAdd(p); if (performance.now() - (S.myLaser.at || 0) > FLUSH_MS * 2) flushLaser(); }
   dirtyLive = true;
 }
@@ -1315,7 +1482,7 @@ function syncMenu() {
   const b = curBoard();
   $("#bgRow").style.display = b && b.kind === "free" ? "" : "none";
   $("[data-act=clearBoard]").textContent = isDoc(b) ? "このページの書き込みを全部消す" : "このボードの書き込みを全部消す";
-  const vals = { bg: b ? b.bg || "grid" : "", finger: S.fingerMode, follow: S.follow };
+  const vals = { bg: b ? b.bg || "grid" : "", finger: S.fingerMode, follow: S.follow, scribble: S.scribble };
   for (const seg of document.querySelectorAll(".seg")) {
     for (const x of seg.children) x.classList.toggle("on", x.dataset.v === vals[seg.dataset.seg]);
   }
@@ -1326,6 +1493,7 @@ document.querySelectorAll(".seg").forEach((seg) => seg.addEventListener("click",
   if (k === "bg" && S.bid) update(rref(`boards/${S.bid}`), { bg: v });
   if (k === "finger") { S.fingerMode = v; store.set("finger", v); }
   if (k === "follow") { S.follow = v; store.set("follow", v); }
+  if (k === "scribble") { S.scribble = v; store.set("scribble", v); }
   syncMenu();
 }));
 
@@ -1338,6 +1506,7 @@ const actions = {
   boards: () => { const open = $("#boards").hidden; closePops(); if (open) { renderBoardList(); $("#boards").hidden = false; } },
   undo, redo,
   selDel: selDelete, selDup: selDuplicate,
+  selColor: () => { $("#selColors").hidden = !$("#selColors").hidden; },
   copyLink: async () => {
     const url = shareLink();
     try { await navigator.clipboard.writeText(url); toast("リンクをコピーしました（相手の端末で開いてください）", 2500); }
@@ -1347,6 +1516,8 @@ const actions = {
   addPdf: () => { closePops(); pickNoRed = false; $("#file").click(); },
   shareMode: toggleShareMode,
   prevPage: () => gotoPage(S.pg - 1),
+  thumbs: () => { closePops(); openThumbs(); },
+  closeThumbs: () => { $("#thumbs").hidden = true; },
   nextPage: () => { const n = S.layout ? S.layout.n : 1; if (S.pg < n - 1) gotoPage(S.pg + 1); },
   shareLink: async () => {
     closePops();
@@ -1516,7 +1687,7 @@ function watchConnection() {
 let authReady;
 function main() {
   initFirebase();
-  if (DEBUG) Object.assign(window.__nb, { offline: () => goOffline(db), online: () => goOnline(db), undo, redo, setTool, gotoBoard, addBoard, deleteBoard, importDoc, uploadTemplate, roomUpdate, renderNow: () => { drawBase(); drawLive(); }, gotoPage, trySnap, recognize });
+  if (DEBUG) Object.assign(window.__nb, { offline: () => goOffline(db), online: () => goOnline(db), undo, redo, setTool, gotoBoard, addBoard, deleteBoard, importDoc, uploadTemplate, roomUpdate, renderNow: () => { drawBase(); drawLive(); }, gotoPage, isScribble, openThumbs, trySnap, recognize });
   // 同じ端末の2つのウィンドウでも別の人として数えるため、ログインIDとは別に開くたびの ID を使う
   S.uid = randId(10) + Date.now().toString(36);
   authReady = signInAnonymously(auth);

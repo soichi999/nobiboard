@@ -59,7 +59,7 @@
 
 <div id="pagebar" hidden>
   <button class="ib" id="pagePrev" data-act="prevPage" title="前のページ" aria-label="前のページ"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
-  <span id="pageNum"></span>
+  <button class="pnum" data-act="thumbs" title="ページ一覧"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="7" rx="1"/><rect x="14" y="4" width="6" height="7" rx="1"/><rect x="4" y="14" width="6" height="7" rx="1"/><rect x="14" y="14" width="6" height="7" rx="1"/></svg><span id="pageNum"></span></button>
   <button class="ib" id="pageNext" data-act="nextPage" title="次のページ" aria-label="次のページ"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
 </div>
 <main id="stage">
@@ -68,10 +68,19 @@
   <div id="selmenu" hidden>
     <button data-act="selDel">削除</button>
     <button data-act="selDup">複製</button>
+    <button data-act="selColor">色</button>
+    <div id="selColors" hidden></div>
   </div>
 </main>
 
 <div id="toast" hidden></div>
+
+<div id="thumbs" class="overlay" hidden>
+  <div class="thumb-card">
+    <div class="thumb-head"><b id="thumbTitle"></b><button data-act="closeThumbs">閉じる</button></div>
+    <div id="thumbGrid"></div>
+  </div>
+</div>
 
 <div id="boards" class="pop" hidden>
   <div class="pop-title">ボード</div>
@@ -101,6 +110,9 @@
     <div class="row small">自動：Apple Pencil を使うと、指はスクロール専用になります（手のひら対策）。</div>
     <div class="row"><b>ボードを相手と合わせる</b>
       <span class="seg" data-seg="follow"><button data-v="on">合わせる</button><button data-v="off">合わせない</button></span>
+    </div>
+    <div class="row"><b>ぐしゃぐしゃ書いて消す</b>
+      <span class="seg" data-seg="scribble"><button data-v="on">使う</button><button data-v="off">使わない</button></span>
     </div>
     <div class="row small">図形：線や丸を描いて、ペン先を少し止めると、きれいな形に直ります。</div>
   </details>
