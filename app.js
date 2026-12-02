@@ -41,7 +41,7 @@ const S = {
   view: { s: 1, x: 0, y: 0 }, fitted: false,
   undo: [], redo: [],
   drawing: null, sel: null, lasso: null, erase: null, move: null,
-  penSeen: false, fingerMode: store.get("finger", "auto"), follow: store.get("follow", "on"),
+  penSeen: false, eraseMode: store.get("eraseMode", "part"), fingerMode: store.get("finger", "auto"), follow: store.get("follow", "on"),
   members: {}, lastPg: {}, followBlockUntil: 0, pendingPg: null,
   imgs: new Map(), lasers: {}, myLaser: null, connected: false, everConnected: false,
 };
@@ -552,26 +552,60 @@ function distSeg(px, py, ax, ay, bx, by) {
   t = Math.max(0, Math.min(1, t));
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
-function hitStroke(s, q, r) {
-  const bb = bbox(s);
-  if (q[0] < bb[0] - r || q[0] > bb[2] + r || q[1] < bb[1] - r || q[1] > bb[3] + r) return false;
-  const rr = r + s.w / 2, P = s.pts;
-  if (P.length === 1) return Math.hypot(q[0] - P[0][0], q[1] - P[0][1]) <= rr;
-  for (let i = 1; i < P.length; i++) if (distSeg(q[0], q[1], P[i - 1][0], P[i - 1][1], P[i][0], P[i][1]) <= rr) return true;
-  return false;
-}
-function eraseAlong(a, b) {
-  const r = WIDTHS.eraser[S.widthIdx.eraser];
-  const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (r / 2)));
-  const upd = {};
-  for (const s of S.strokes.values()) {
-    if (!s.d) continue; // 書いている途中の線は消さない
-    for (let i = 0; i <= n; i++) {
-      const q = [a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n];
-      if (hitStroke(s, q, r)) { S.erase.items.push({ id: s.id, data: toData(s) }); upd[inkPath(S.pid, s.id)] = null; break; }
+// 消しゴム：「部分」は当たった所だけ切り取り、残りを新しい線に分ける。「線ごと」は線をまるごと消す
+function densify(pts, step) {
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step);
+    for (let k = 1; k <= n; k++) {
+      const t = k / n;
+      out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
     }
   }
-  if (Object.keys(upd).length) update(ref(db, `boards/${S.bid}`), upd);
+  return out;
+}
+function eraseAlong(a, b) {
+  const r = WIDTHS.eraser[S.widthIdx.eraser], E = S.erase;
+  const x0 = Math.min(a[0], b[0]) - r, x1 = Math.max(a[0], b[0]) + r;
+  const y0 = Math.min(a[1], b[1]) - r, y1 = Math.max(a[1], b[1]) + r;
+  const upd = {};
+  for (const s of [...S.strokes.values()]) {
+    if (!s.d || !s.pts.length) continue; // 書いている途中の線は消さない
+    const bb = bbox(s);
+    if (bb[2] < x0 || bb[0] > x1 || bb[3] < y0 || bb[1] > y1) continue;
+    const reach = r + s.w * 0.4;
+    const pts = s.pts.length > 1 ? densify(s.pts, Math.max(1.5, r / 3)) : s.pts;
+    const keep = pts.map((p) => distSeg(p[0], p[1], a[0], a[1], b[0], b[1]) > reach);
+    if (keep.every(Boolean)) continue;
+    // 消す前の線を覚える（このひとなぞりで生まれたかけらなら、かけらの記録を取り消すだけ）
+    if (E.added.has(s.id)) E.added.delete(s.id); else E.orig.set(s.id, toData(s));
+    upd[inkPath(S.pid, s.id)] = null;
+    S.strokes.delete(s.id);
+    if (E.whole) continue;
+    // 残った部分を新しい線にする
+    let run = [];
+    const flush = () => {
+      if (run.length >= 2) {
+        const id = push(bref(inkPath(S.pid))).key;
+        const piece = { id, u: s.u, k: s.k, c: s.c, w: s.w, pr: s.pr, v: 0, d: true, pts: run, keys: 1, local: true };
+        S.strokes.set(id, piece);
+        const data = toData(piece);
+        E.added.set(id, data);
+        upd[inkPath(S.pid, id)] = data;
+      }
+      run = [];
+    };
+    pts.forEach((p, i) => { if (keep[i]) run.push(p); else flush(); });
+    flush();
+  }
+  if (Object.keys(upd).length) { update(ref(db, `boards/${S.bid}`), upd); dirtyBase = true; }
+}
+function endErase() {
+  const E = S.erase; S.erase = null;
+  const items = [];
+  for (const [id, data] of E.orig) items.push({ id, before: data, after: E.added.get(id) || null });
+  for (const [id, data] of E.added) if (!E.orig.has(id)) items.push({ id, before: null, after: data });
+  if (items.length) pushUndo({ t: "multi", pid: S.pid, items });
 }
 
 // ---------- なげなわ ----------
@@ -663,7 +697,7 @@ function applyEntry(en, dir) {
     const p = inkPath(en.pid, it.id);
     if (en.t === "add") upd[p] = dir === "undo" ? null : it.data;
     if (en.t === "del") upd[p] = dir === "undo" ? it.data : null;
-    if (en.t === "move") upd[p] = dir === "undo" ? it.before : it.after;
+    if (en.t === "move" || en.t === "multi") upd[p] = dir === "undo" ? it.before : it.after;
   }
   if (en.pid !== S.pid && S.pages.find((p) => p.id === en.pid)) gotoPage(en.pid);
   update(ref(db, `boards/${S.bid}`), upd);
@@ -709,7 +743,7 @@ function startTool(e) {
   if (S.tool === "lasso" && inSel(p)) { active.mode = "move"; S.move = { start: p, dx: 0, dy: 0 }; dirtyBase = true; return; }
   clearSel();
   if (S.tool === "pen" || S.tool === "hl") { active.mode = "draw"; beginStroke(e); }
-  else if (S.tool === "eraser") { active.mode = "erase"; S.erase = { last: p, cur: p, items: [] }; eraseAlong(p, p); }
+  else if (S.tool === "eraser") { active.mode = "erase"; S.erase = { last: p, cur: p, orig: new Map(), added: new Map(), whole: S.eraseMode === "whole" }; eraseAlong(p, p); }
   else if (S.tool === "lasso") { active.mode = "lasso"; S.lasso = [p]; }
   else if (S.tool === "laser") { active.mode = "laser"; laserAdd(p, true); }
   dirtyLive = true;
@@ -734,7 +768,7 @@ function endActiveTool(cancel) {
   if (!active) return;
   const m = active.mode; active = null;
   if (m === "draw") endStroke(cancel);
-  else if (m === "erase") { if (S.erase.items.length) pushUndo({ t: "del", pid: S.pid, items: S.erase.items }); S.erase = null; }
+  else if (m === "erase") endErase();
   else if (m === "lasso") { if (cancel) S.lasso = null; else endLasso(); }
   else if (m === "move") { if (cancel) { S.move = null; dirtyBase = true; } else endMove(); }
   dirtyLive = true;
@@ -896,6 +930,16 @@ function renderToolbar() {
       b.onclick = () => { S.widthIdx[wk] = i; renderToolbar(); };
       wbox.appendChild(b);
     });
+  }
+  if (S.tool === "eraser") {
+    for (const [v, label] of [["part", "部分"], ["whole", "線ごと"]]) {
+      const b = document.createElement("button");
+      b.className = "em" + (S.eraseMode === v ? " on" : "");
+      b.textContent = label;
+      b.title = v === "part" ? "なぞった所だけ消す" : "触れた線をまるごと消す";
+      b.onclick = () => { S.eraseMode = v; store.set("eraseMode", v); renderToolbar(); };
+      wbox.appendChild(b);
+    }
   }
 }
 

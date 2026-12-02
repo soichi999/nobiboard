@@ -45,6 +45,10 @@ button { font: inherit; color: inherit; }
 .wd i { display: block; background: var(--ink); border-radius: 99px; width: 22px; }
 .wd.on { background: #dfe8ff; }
 .wd.on i { background: var(--accent); }
+.em { height: 32px; padding: 0 10px; border: 1px solid var(--line); background: #fff; font-size: 13px; cursor: pointer; margin-left: -1px; }
+.em:nth-of-type(4) { border-radius: 9px 0 0 9px; margin-left: 6px; }
+.em:last-child { border-radius: 0 9px 9px 0; }
+.em.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 
 .pager { gap: 0; }
 #pageLabel { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; color: var(--sub); }
