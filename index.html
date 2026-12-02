@@ -49,6 +49,7 @@
       <svg viewBox="0 0 24 24"><path d="M4 20l8.5-8.5"/><circle cx="15.5" cy="8.5" r="2.6" class="dot"/><path d="M15.5 2.5v1.6M21.5 8.5h-1.6M19.7 4.3l-1.1 1.1M19.7 12.7l-1.1-1.1M11.3 4.3l1.1 1.1"/></svg>
     </button>
   </div>
+  <div class="brk"></div>
   <div class="grp" id="colors"></div>
   <div class="grp" id="widths"></div>
   <div class="spacer"></div>
@@ -74,38 +75,29 @@
 </div>
 
 <div id="menu" class="pop" hidden>
+  <div class="pop-title">よく使う</div>
   <div class="row"><b>相手の端末で開く</b> <button data-act="copyLink">リンクをコピー</button></div>
-  <div class="row" id="bgRow"><b>紙（フリーボード）</b>
+  <div class="row" id="bgRow"><b>紙</b>
     <span class="seg" data-seg="bg">
       <button data-v="blank">白紙</button><button data-v="grid">方眼</button><button data-v="lines">罫線</button><button data-v="dots">ドット</button>
     </span>
   </div>
-  <div class="row"><b>指で書く</b>
-    <span class="seg" data-seg="finger">
-      <button data-v="auto">自動</button><button data-v="on">書く</button><button data-v="off">書かない</button>
-    </span>
-  </div>
-  <div class="row small">自動：Apple Pencil を使うと、指はスクロール専用になります（手のひら対策）。</div>
-  <div class="row"><b>ボードを相手と合わせる</b>
-    <span class="seg" data-seg="follow"><button data-v="on">合わせる</button><button data-v="off">合わせない</button></span>
-  </div>
+  <div class="row"><b>PDF・画像</b> <button data-act="addPdf">新しいボードにする</button></div>
   <div class="row"><button data-act="fit">最初の位置に戻す</button> <button data-act="exportPng">今の画面を画像で保存</button></div>
-  <div class="row"><button data-act="clearBoard" class="warn">このボードの書き込みを全部消す</button></div>
-  <div class="row"><button data-act="profile">名前・役割を変える</button></div>
-</div>
-
-<div id="join" class="overlay" hidden>
-  <form class="card" id="joinForm" autocomplete="off">
-    <h1>ノビボード</h1>
-    <p class="sub">先生と生徒で同じ紙に書き込む、リアルタイムのノート</p>
-    <label>名前 <input id="nameIn" maxlength="12" placeholder="例：いとう"></label>
-    <div class="roles">
-      <button type="button" data-role="teacher">先生</button>
-      <button type="button" data-role="student">生徒</button>
+  <details class="settings">
+    <summary>設定</summary>
+    <div class="row"><b>指で書く</b>
+      <span class="seg" data-seg="finger">
+        <button data-v="auto">自動</button><button data-v="on">書く</button><button data-v="off">書かない</button>
+      </span>
     </div>
-    <button type="submit" class="primary" id="joinBtn">はじめる</button>
-    <p class="err" id="joinErr"></p>
-  </form>
+    <div class="row small">自動：Apple Pencil を使うと、指はスクロール専用になります（手のひら対策）。</div>
+    <div class="row"><b>ボードを相手と合わせる</b>
+      <span class="seg" data-seg="follow"><button data-v="on">合わせる</button><button data-v="off">合わせない</button></span>
+    </div>
+    <div class="row small">図形：線や丸を描いて、ペン先を少し止めると、きれいな形に直ります。</div>
+  </details>
+  <div class="danger"><button data-act="clearBoard" class="warn">このボードの書き込みを全部消す</button></div>
 </div>
 
 <input type="file" id="file" accept="image/*,application/pdf" hidden>

@@ -9,6 +9,7 @@ import {
   onChildChanged, onChildRemoved, onDisconnect, serverTimestamp, goOnline, goOffline, runTransaction,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 import { firebaseConfig } from "./firebase-config.js";
+const FIRESTORE_LITE = "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-lite.js";
 
 // ---------- 定数 ----------
 const W = 1000;            // 1ページの幅（紙の座標）。A4 縦 = 1000 x 1414
@@ -47,7 +48,7 @@ function randId(n) {
 
 // ---------- 状態 ----------
 const S = {
-  uid: null, name: store.get("name", ""), role: store.get("role", "student"), room: null,
+  uid: null, name: "", role: "teacher", room: null, presenceOn: false,
   tool: "pen",
   color: { pen: store.get("penColor", null), hl: store.get("hlColor", COLORS.hl[0][0]) },
   widthIdx: { pen: 1, hl: 1, eraser: 1 },
@@ -61,9 +62,11 @@ const S = {
   connected: false, everConnected: false,
 };
 // ノビノートから開いたとき：#s=生徒ID&role=teacher|student&name=名前
+// 名前と役割は入力しない：ノビノートから ?s=生徒ID&role=teacher|student で受け取る
 const urlRole = qp("role");
-if (urlRole === "teacher" || urlRole === "student") S.role = urlRole;
-if (qp("name")) S.name = qp("name").slice(0, 12);
+S.role = urlRole === "teacher" || urlRole === "student" ? urlRole : store.get("role", "teacher");
+store.set("role", S.role);
+S.name = S.role === "teacher" ? "先生" : "生徒";
 if (!S.color.pen) S.color.pen = S.role === "teacher" ? COLORS.pen[1][0] : COLORS.pen[0][0];
 
 let app, db, auth;
@@ -138,8 +141,8 @@ function onInkRemoved(snap) {
 
 // ---------- 部屋に入る ----------
 async function enterRoom() {
-  $("#join").hidden = true;
   await authReady;
+  loadStudentName();
   await ensureDefaults();
   unsubs.push(onValue(ref(db, "tplIndex"), (snap) => { S.tplIndex = snap.val() || {}; renderBoardList(); }));
   unsubs.push(onValue(rref("boards"), (snap) => {
@@ -159,6 +162,18 @@ async function enterRoom() {
   setPresence();
 }
 
+// 生徒の名前はノビノート（同じ Firebase の Firestore の students/{生徒ID}.name）から読む
+async function loadStudentName() {
+  if (S.role !== "student" || EMU || !qp("s")) return;
+  try {
+    const fs = await import(FIRESTORE_LITE);
+    const snap = await fs.getDoc(fs.doc(fs.getFirestore(app), "students", S.room));
+    const n = snap.exists() && snap.data().name;
+    if (n) { S.name = String(n).slice(0, 12); setPresence({ n: S.name }); }
+  } catch (e) { console.warn("name", e); }
+}
+const curColor = () => (S.tool === "hl" ? S.color.hl : S.color.pen);
+
 // はじめて開いた部屋には、フリーボードと、用意できている徹底基礎演習のボードを入れる
 async function ensureDefaults() {
   const res = await runTransaction(rref("init"), (cur) => (cur ? undefined : Date.now()));
@@ -173,9 +188,10 @@ async function ensureDefaults() {
 function setPresence(extra) {
   if (!S.room || !S.uid) return;
   const r = rref(`who/${S.uid}`);
-  if (extra) { update(r, extra); return; }
+  if (extra) { if (S.presenceOn) update(r, extra); return; }
   onDisconnect(r).remove();
-  set(r, { n: S.name || "名前なし", r: S.role, bd: S.bid || "", at: serverTimestamp() });
+  S.presenceOn = true;
+  set(r, { n: S.name, r: S.role, bd: S.bid || "", pc: curColor(), at: serverTimestamp() });
 }
 
 // ---------- ボード ----------
@@ -320,16 +336,20 @@ function onMembers() {
   }
   renderMembers();
 }
+// 右下：相手を小さな丸（頭文字）で出す。押すと名前
 function renderMembers() {
   const box = $("#members");
   box.innerHTML = "";
-  const list = Object.entries(S.members).sort(([a], [b]) => (a === S.uid ? -1 : b === S.uid ? 1 : 0));
-  for (const [uid, m] of list) {
-    const el = document.createElement("div");
-    el.className = "mem" + (uid === S.uid ? " me" : "");
-    const other = uid !== S.uid && m.bd && m.bd !== S.bid;
-    el.innerHTML = `<i></i><span></span>`;
-    el.querySelector("span").textContent = `${m.n}（${m.r === "teacher" ? "先生" : "生徒"}）${other ? "・別のボード" : ""}`;
+  for (const [uid, m] of Object.entries(S.members)) {
+    if (uid === S.uid) continue;
+    const el = document.createElement("button");
+    el.className = "av" + (m.bd && m.bd !== S.bid ? " away" : "");
+    el.textContent = (m.n || "?").slice(0, 1);
+    el.style.borderColor = ROLE_COLOR[m.r] || "#888";
+    el.style.setProperty("--pc", m.pc || "#1f2328");
+    const label = `${m.n}${m.bd && m.bd !== S.bid ? "（別のボード）" : ""}`;
+    el.title = label; el.setAttribute("aria-label", label);
+    el.onclick = () => toast(label, 1500);
     box.appendChild(el);
   }
 }
@@ -583,6 +603,7 @@ let lastFlush = 0, liveAnim = false;
 function frame() {
   requestAnimationFrame(frame);
   const now = performance.now();
+  if (S.drawing && !S.drawing.snapped && now - S.drawing.holdAt > SNAP_HOLD_MS && S.drawing.s.pts.length > 4) trySnap();
   if (S.drawing && now - lastFlush >= FLUSH_MS) { flushStroke(false); lastFlush = now; }
   if (S.myLaser && S.myLaser.pending.length) flushLaser();
   if (S.myCursor && now - S.cursorAt >= CURSOR_MS) flushCursor();
@@ -600,13 +621,15 @@ function beginStroke(e) {
   const s = { id, u: S.uid, k, c: S.color[k], w: WIDTHS[k][S.widthIdx[k]], pr: e.pointerType === "pen", v: 0,
     d: false, pts: [], keys: 0, local: true };
   S.strokes.set(id, s);
-  S.drawing = { s, bid: S.bid, sent: 0, seq: 0, created: false, pred: [] };
+  S.drawing = { s, bid: S.bid, sent: 0, seq: 0, created: false, pred: [], snapped: false, holdAt: performance.now(), holdPos: [e.clientX, e.clientY] };
   addPoints(e);
   flushStroke(false); // 最初の点はすぐ送る
   lastFlush = performance.now();
 }
 function addPoints(e) {
-  const D = S.drawing; if (!D) return;
+  const D = S.drawing; if (!D || D.snapped) return;
+  // ペン先が止まっているかを見る（図形の補正用）。画面で3px以上動いたら時計を戻す
+  if (Math.hypot(e.clientX - D.holdPos[0], e.clientY - D.holdPos[1]) > 3) { D.holdAt = performance.now(); D.holdPos = [e.clientX, e.clientY]; }
   const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
   for (const ev of (list.length ? list : [e])) {
     const [x, y] = toPage(ev);
@@ -623,6 +646,12 @@ function addPoints(e) {
 function flushStroke(final, D = S.drawing) {
   if (!D) return;
   const s = D.s, upd = {};
+  if (D.rewrite) {
+    // 図形に直したときは、線を丸ごと書きかえる（版を上げると相手も読み直す）
+    D.rewrite = false;
+    upd.p = { [chunkKey(0)]: encode(s.pts) }; upd.v = s.v;
+    D.sent = s.pts.length; D.seq = 1;
+  }
   if (D.sent < s.pts.length) {
     upd[`p/${chunkKey(D.seq++)}`] = encode(s.pts.slice(D.sent));
     D.sent = s.pts.length;
@@ -647,6 +676,95 @@ function endStroke(cancel) {
   D.s.d = true;
   pushUndo({ t: "add", bid: D.bid, items: [{ id: D.s.id, data: toData(D.s) }] });
   dirtyBase = dirtyLive = true;
+}
+
+// ---------- 図形の補正（描いてペン先を止めると、きれいな形になる） ----------
+const SNAP_HOLD_MS = 550;
+function trySnap() {
+  const D = S.drawing, s = D.s;
+  D.holdAt = Infinity; // 1画で1回だけ試す
+  const shape = recognize(s.pts);
+  if (!shape) return;
+  const pr = s.pts.reduce((a, p) => a + p[2], 0) / s.pts.length;
+  s.pts = shape.map(([x, y]) => [x, y, pr]);
+  s.shape = null; s.bb = null;
+  s.v = (s.v || 0) + 1;
+  D.snapped = true; D.rewrite = true; D.pred = [];
+  flushStroke(false); lastFlush = performance.now();
+  dirtyLive = true;
+}
+function rdp(pts, eps) {
+  if (pts.length < 3) return pts.slice();
+  let idx = 0, dmax = 0;
+  const a = pts[0], b = pts[pts.length - 1];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const d = distSeg(pts[i][0], pts[i][1], a[0], a[1], b[0], b[1]);
+    if (d > dmax) { dmax = d; idx = i; }
+  }
+  if (dmax <= eps) return [a, b];
+  return rdp(pts.slice(0, idx + 1), eps).slice(0, -1).concat(rdp(pts.slice(idx), eps));
+}
+function lineFill(a, b, n = 24) {
+  const out = [];
+  for (let i = 0; i <= n; i++) out.push([a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]);
+  return out;
+}
+// 線・円・だ円・三角形・四角形を見分ける。どれでもなければ null
+function recognize(raw) {
+  const pts = raw.map((p) => [p[0], p[1]]);
+  let len = 0;
+  for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  if (len < 25) return null;
+  const A = pts[0], B = pts[pts.length - 1];
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const w = x1 - x0, h = y1 - y0, diag = Math.hypot(w, h);
+  const gap = Math.hypot(B[0] - A[0], B[1] - A[1]);
+  // まっすぐな線
+  let dev = 0;
+  for (const p of pts) dev = Math.max(dev, distSeg(p[0], p[1], A[0], A[1], B[0], B[1]));
+  if (gap > len * 0.85 && dev < Math.max(3, gap * 0.06)) return lineFill(A, B);
+  // 閉じた形（始まりと終わりが近い）
+  if (gap > Math.max(diag * 0.3, 12)) return null;
+  // 角を数えて、三角形・四角形
+  const ring = pts.slice();
+  const corners = rdp(ring, diag * 0.09);
+  let poly = corners.slice(0, -1);
+  if (poly.length >= 2 && Math.hypot(poly[0][0] - B[0], poly[0][1] - B[1]) < diag * 0.12 && corners.length > 1) poly = corners.slice(0, -1);
+  const polyErr = (vs) => {
+    let e = 0;
+    for (const p of pts) {
+      let m = Infinity;
+      for (let i = 0; i < vs.length; i++) { const a = vs[i], b = vs[(i + 1) % vs.length]; m = Math.min(m, distSeg(p[0], p[1], a[0], a[1], b[0], b[1])); }
+      e += m;
+    }
+    return e / pts.length;
+  };
+  if ((poly.length === 3 || poly.length === 4) && polyErr(poly) < diag * 0.045) {
+    let vs = poly;
+    if (vs.length === 4) {
+      // ほぼ水平・垂直なら、まっすぐな長方形にそろえる
+      const axis = vs.every((p, i) => { const q = vs[(i + 1) % 4]; const ang = Math.abs(Math.atan2(q[1] - p[1], q[0] - p[0])) % (Math.PI / 2); return ang < 0.2 || ang > Math.PI / 2 - 0.2; });
+      if (axis) vs = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+    }
+    let out = [];
+    for (let i = 0; i < vs.length; i++) out = out.concat(lineFill(vs[i], vs[(i + 1) % vs.length], 16).slice(i ? 1 : 0));
+    return out;
+  }
+  // 円・だ円（枠の中心と半径で、どれだけ合うか）
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  let a = w / 2, b = h / 2;
+  if (a < 4 || b < 4) return null;
+  let err = 0;
+  for (const [x, y] of pts) err += Math.abs(Math.hypot((x - cx) / a, (y - cy) / b) - 1);
+  err /= pts.length;
+  if (err > 0.12) return null;
+  if (Math.abs(a - b) / Math.max(a, b) < 0.15) a = b = (a + b) / 2;
+  const out = [];
+  // 書き始めの角度から一周する
+  const t0 = Math.atan2((A[1] - cy) / b, (A[0] - cx) / a);
+  for (let i = 0; i <= 72; i++) { const t = t0 + (i / 72) * Math.PI * 2; out.push([cx + a * Math.cos(t), cy + b * Math.sin(t)]); }
+  return out;
 }
 
 // ---------- 消しゴム ----------
@@ -860,10 +978,13 @@ function drawCursors(c, now) {
     const [x, y] = toScreen(k.x, k.y), col = ROLE_COLOR[m.r] || "#555";
     c.fillStyle = col; c.strokeStyle = "#fff"; c.lineWidth = 2;
     c.beginPath(); c.arc(x, y, 6, 0, Math.PI * 2); c.fill(); c.stroke();
+    // 名前の札。左にその人の今のペンの色の丸（誰の線かわかるように）
     const label = m.n || (m.r === "teacher" ? "先生" : "生徒");
     const tw = c.measureText(label).width, bx = x + 10, by = y + 10;
-    c.beginPath(); c.roundRect(bx, by - 10, tw + 12, 20, 10); c.fill();
-    c.fillStyle = "#fff"; c.fillText(label, bx + 6, by + 0.5);
+    c.beginPath(); c.roundRect(bx, by - 10, tw + 30, 20, 10); c.fill();
+    c.fillStyle = "#fff"; c.beginPath(); c.arc(bx + 10, by, 6, 0, Math.PI * 2); c.fill();
+    c.fillStyle = m.pc || "#1f2328"; c.beginPath(); c.arc(bx + 10, by, 4.5, 0, Math.PI * 2); c.fill();
+    c.fillStyle = "#fff"; c.fillText(label, bx + 20, by + 0.5);
   }
   c.restore();
   return anim;
@@ -1039,9 +1160,20 @@ function setTool(t) {
   if (t !== "lasso") clearSel();
   S.tool = t;
   renderToolbar();
+  // はじめのうちは道具の名前を出す（1つの道具につき3回まで）
+  const seen = store.get("toolSeen", {});
+  if ((seen[t] || 0) < 3) { seen[t] = (seen[t] || 0) + 1; store.set("toolSeen", seen); toast(TOOL_NAMES[t], 1200); }
+}
+const TOOL_NAMES = { pen: "ペン", hl: "蛍光ペン（字の下に引ける）", eraser: "消しゴム", lasso: "なげなわ（囲んで選んで動かす）", laser: "消えるペン（少しすると消える）" };
+// 道具を長押ししても名前を出す
+for (const b of document.querySelectorAll(".tool")) {
+  let tm = null;
+  b.addEventListener("pointerdown", () => { tm = setTimeout(() => toast(TOOL_NAMES[b.dataset.tool], 1500), 450); });
+  for (const ev of ["pointerup", "pointerleave", "pointercancel"]) b.addEventListener(ev, () => clearTimeout(tm));
 }
 function renderToolbar() {
   for (const b of document.querySelectorAll(".tool")) b.classList.toggle("on", b.dataset.tool === S.tool);
+  setPresence({ pc: curColor() });
   const cbox = $("#colors"), wbox = $("#widths");
   cbox.innerHTML = ""; wbox.innerHTML = "";
   const kind = S.tool === "hl" ? "hl" : S.tool === "pen" ? "pen" : null;
@@ -1097,7 +1229,11 @@ function toast(msg, ms = 1600, stay = false) {
 }
 
 // メニューとボード一覧
-function closePops() { $("#menu").hidden = true; $("#boards").hidden = true; }
+function closePops() {
+  $("#menu").hidden = true; $("#boards").hidden = true;
+  // 道具のバーが2段のときも重ならないように、バーのすぐ下に出す
+  for (const id of ["#menu", "#boards"]) $(id).style.top = Math.round(topInset + 6) + "px";
+}
 function syncMenu() {
   const b = curBoard();
   $("#bgRow").style.display = b && b.kind === "free" ? "" : "none";
@@ -1130,6 +1266,7 @@ const actions = {
     catch { prompt("このリンクを相手の端末で開いてください", url); }
   },
   fit: () => { closePops(); fitView(); },
+  addPdf: () => { closePops(); pickNoRed = false; $("#file").click(); },
   exportPng: () => { closePops(); exportPng(); },
   clearBoard: () => {
     closePops();
@@ -1139,7 +1276,6 @@ const actions = {
     roomUpdate(upd);
     pushUndo({ t: "multi", bid: S.bid, items });
   },
-  profile: () => { closePops(); showJoin(); },
 };
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-act]");
@@ -1259,27 +1395,6 @@ function exportPng() {
   });
 }
 
-// ---------- はじめの画面（名前と役割） ----------
-function showJoin() {
-  $("#join").hidden = false;
-  const nameIn = $("#nameIn");
-  nameIn.value = S.name;
-  const roleBtns = document.querySelectorAll("[data-role]");
-  const paint = () => roleBtns.forEach((b) => b.classList.toggle("on", b.dataset.role === S.role));
-  roleBtns.forEach((b) => (b.onclick = () => { S.role = b.dataset.role; paint(); }));
-  paint();
-  if (!S.name) nameIn.focus();
-  $("#joinForm").onsubmit = async (e) => {
-    e.preventDefault();
-    S.name = nameIn.value.trim() || (S.role === "teacher" ? "先生" : "生徒");
-    store.set("name", S.name); store.set("role", S.role);
-    if (!store.get("penColor", null)) S.color.pen = S.role === "teacher" ? COLORS.pen[1][0] : COLORS.pen[0][0];
-    renderToolbar();
-    if (S.room && unsubs.length) { $("#join").hidden = true; setPresence(); return; }
-    try { await enterRoom(); } catch (e2) { console.error(e2); $("#joinErr").textContent = "つながりませんでした：" + (e2.code || e2.message); $("#join").hidden = false; }
-  };
-}
-
 // ---------- 接続の見張り ----------
 function watchConnection() {
   onValue(ref(db, ".info/connected"), (snap) => {
@@ -1305,7 +1420,7 @@ function watchConnection() {
 let authReady;
 function main() {
   initFirebase();
-  if (DEBUG) Object.assign(window.__nb, { offline: () => goOffline(db), online: () => goOnline(db), undo, redo, setTool, gotoBoard, addBoard, deleteBoard, importDoc, uploadTemplate, roomUpdate, renderNow: () => { drawBase(); drawLive(); } });
+  if (DEBUG) Object.assign(window.__nb, { offline: () => goOffline(db), online: () => goOnline(db), undo, redo, setTool, gotoBoard, addBoard, deleteBoard, importDoc, uploadTemplate, roomUpdate, renderNow: () => { drawBase(); drawLive(); }, trySnap, recognize });
   // 同じ端末の2つのウィンドウでも別の人として数えるため、ログインIDとは別に開くたびの ID を使う
   S.uid = randId(10) + Date.now().toString(36);
   authReady = signInAnonymously(auth);
@@ -1320,15 +1435,11 @@ function main() {
   }
   window.addEventListener("resize", resize);
   new ResizeObserver(resize).observe(stage);
+  renderToolbar(); // 先に道具のバーを作ってから、高さを測って紙の位置を決める
   resize();
-  renderToolbar();
   watchConnection();
   requestAnimationFrame(frame);
-  // 名前と役割がわかっていれば、そのまま入る
-  const roleKnown = urlRole === "teacher" || urlRole === "student" || store.get("role", null);
-  if (S.name && roleKnown) {
-    store.set("name", S.name); store.set("role", S.role);
-    enterRoom().catch((e) => { console.error(e); toast("つながりませんでした", 3000); });
-  } else showJoin();
+  // 入力画面なしで、すぐボードに入る
+  enterRoom().catch((e) => { console.error(e); toast("つながりませんでした", 3000); });
 }
 main();

@@ -56,7 +56,7 @@ button { font: inherit; color: inherit; }
 #people {
   position: fixed; z-index: 4; right: calc(env(safe-area-inset-right) + 10px); bottom: calc(env(safe-area-inset-bottom) + 10px);
   display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 99px;
-  background: rgba(246,246,244,.92); border: 1px solid var(--line); font-size: 13px; pointer-events: none;
+  background: rgba(246,246,244,.92); border: 1px solid var(--line); font-size: 13px;
 }
 #members { display: flex; gap: 6px; }
 .mem { display: flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 99px; background: #ecebe6; white-space: nowrap; }
@@ -150,3 +150,30 @@ button { font: inherit; color: inherit; }
 .brow .del svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 #boardAdd { display: grid; gap: 6px; }
 #boardAdd button { text-align: left; }
+
+/* 右下の相手（小さな丸に頭文字） */
+#members:empty { display: none; }
+.av {
+  position: relative; width: 26px; height: 26px; border-radius: 50%; border: 2px solid #888; background: #fff;
+  font-size: 12px; font-weight: 700; color: #333; display: grid; place-items: center; padding: 0; cursor: pointer;
+}
+.av::after { content: ""; position: absolute; right: -3px; bottom: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--pc); border: 1.5px solid #fff; }
+.av.away { opacity: .45; }
+.brk { display: none; }
+.pop .settings { border-top: 1px solid #f0efea; padding-top: 4px; margin-top: 4px; }
+.pop .settings summary { cursor: pointer; padding: 8px 0; color: var(--sub); font-size: 14px; }
+.pop .danger { margin-top: 12px; padding-top: 10px; border-top: 2px solid #f0efea; }
+/* スマホの幅：道具を1段目、色と太さを2段目にして、全部に届くようにする */
+@media (max-width: 640px) {
+  #bar { flex-wrap: wrap; overflow: visible; row-gap: 4px; }
+  .brk { display: block; flex-basis: 100%; height: 0; }
+  #colors, #widths { padding-left: 0; border-left: 0; }
+  #widths { padding-left: 6px; border-left: 1px solid var(--line); }
+  .spacer { display: none; }
+  .ib { width: 34px; height: 34px; }
+  .ib svg { width: 22px; height: 22px; }
+  .board-btn { height: 34px; padding: 0 8px 0 6px; max-width: 34px; }
+  .board-btn span { display: none; }
+  .grp + .grp { padding-left: 3px; }
+  #bar { gap: 2px; }
+}
