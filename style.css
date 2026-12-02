@@ -207,3 +207,11 @@ button { font: inherit; color: inherit; }
 #selColors { display: flex; gap: 4px; padding: 2px 4px; }
 #selColors[hidden] { display: none; }
 #selColors .sw { width: 24px; height: 24px; }
+
+/* 相手のページへ（先生のページ・生徒のページ） */
+.to-other { order: 5; margin-left: 6px; border: 0; border-radius: 99px; padding: 6px 12px; background: #ff4b00; color: #fff; font-weight: 700; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.to-other[hidden] { display: none; }
+#pagebar #pageNext { order: 4; }
+/* 授業中の生徒：ほかのボードは選べない */
+.brow.locked .open { opacity: .4; pointer-events: none; }
+.lock-note { margin: 4px 2px; font-size: 13px; color: var(--sub); }

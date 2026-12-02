@@ -206,6 +206,7 @@ const isDoc = (b) => b && (b.kind === "tpl" || b.kind === "pdf");
 const keyOf = (bid, pg) => (pg >= 0 ? `${bid}_p${pg}` : bid);
 function gotoBoard(bid, opts = {}) {
   if (!bid) return;
+  if (!opts.remote && coaching() && bid !== teacherNow().bd) { toast("授業中は、先生が開いているボードになります", 2200); return; }
   const b = S.boards.find((x) => x.id === bid);
   const doc = isDoc(b);
   let pg = doc ? (opts.pg ?? S.boardPg.get(bid) ?? 0) : -1;
@@ -272,6 +273,10 @@ function renderPageBar() {
   $("#pageNum").textContent = n ? `${S.pg + 1} / ${n}` : `${S.pg + 1}`;
   $("#pagePrev").disabled = S.pg <= 0;
   $("#pageNext").disabled = !!n && S.pg >= n - 1;
+  // 相手が別のページを開いているときは「先生のページ」（先生には「生徒のページ」）のボタンを出す
+  const o = otherPage(), btn = $("#toOther");
+  btn.hidden = !o;
+  if (o) { btn.textContent = `${o.who}のページ（${o.pg + 1}）へ`; btn.onclick = () => gotoPage(o.pg); }
 }
 // 問題のページの並び（高さ）を読む。画像は見える所だけあとから読む
 function docBase(b) { return b.kind === "tpl" ? `templates/${b.src}` : rpath(`pdf/${b.id}`); }
@@ -308,6 +313,7 @@ function addBoard(kind, extra = {}) {
 }
 function deleteBoard(id) {
   const b = S.boards.find((x) => x.id === id); if (!b) return;
+  if (coaching()) return toast("授業中は、ボードの削除は先生がします", 2200);
   if (S.boards.length < 2) return toast("最後の1枚は削除できません");
   if (!confirm(`「${b.name}」を削除しますか？\n書き込みも消え、元に戻せません。`)) return;
   S.undo = S.undo.filter((u) => u.bid !== id); S.redo = S.redo.filter((u) => u.bid !== id);
@@ -347,6 +353,13 @@ function renderBoardList() {
     list.appendChild(row);
   }
   const add = $("#boardAdd"); add.innerHTML = "";
+  if (coaching()) {
+    // 授業中の生徒：ボードは先生が決める
+    for (const row of list.querySelectorAll(".brow:not(.cur)")) row.classList.add("locked");
+    for (const d of list.querySelectorAll(".del")) d.hidden = true;
+    add.innerHTML = '<p class="lock-note">授業中は、先生が開いているボードになります。</p>';
+    return;
+  }
   const mk = (label, fn) => { const x = document.createElement("button"); x.textContent = label; x.onclick = () => { closePops(); fn(); }; add.appendChild(x); };
   mk("＋ フリーボード", () => addBoard("free", { name: "フリーボード", bg: "grid" }));
   for (const t of TEMPLATES) if (S.tplIndex[t.src]) mk("＋ " + t.name, () => addBoard("tpl", { name: t.name, src: t.src }));
@@ -355,23 +368,37 @@ function renderBoardList() {
 }
 
 // ---------- 参加者・ボード合わせ・消えるペン・カーソル ----------
+// 授業中の先生（いないときは null）。生徒は授業中だけボードを先生に合わせる。いないときは自由
+function teacherNow() {
+  for (const [uid, m] of Object.entries(S.members)) if (uid !== S.uid && m.r === "teacher" && m.bd) return m;
+  return null;
+}
+const coaching = () => S.role === "student" && !!teacherNow();
+// 同じボードで、自分と違うページを開いている相手（生徒には先生、先生には生徒）
+function otherPage() {
+  for (const [uid, m] of Object.entries(S.members)) {
+    if (uid === S.uid || m.r === S.role || m.bd !== S.bid) continue;
+    if (typeof m.pg === "number" && m.pg >= 0 && m.pg !== S.pg) return { pg: m.pg, who: m.r === "teacher" ? "先生" : (m.n || "生徒") };
+  }
+  return null;
+}
 function onMembers() {
   const now = performance.now();
   S.membersLoaded = true;
   for (const s of S.strokes.values()) if (!s.d && !s.local && !S.members[s.u]) { s.d = true; dirtyBase = dirtyLive = true; }
   for (const [uid, m] of Object.entries(S.members)) {
     if (uid === S.uid) continue;
-    // ボード合わせ（先生と生徒はいつも同じボードを見る）
-    const mk = m.bd ? keyOf(m.bd, typeof m.pg === "number" ? m.pg : -1) : null;
-    if (mk && mk !== S.lastBd[uid]) {
-      const first = S.lastBd[uid] === undefined;
+    // 授業中（先生がいるとき）：生徒のボードは必ず先生と同じにする。
+    // ページは生徒が自由に変えられる。先生がページを変えたときだけ、そのページに合わせる
+    if (S.role === "student" && m.r === "teacher" && m.bd) {
+      const pg = typeof m.pg === "number" && m.pg >= 0 ? m.pg : undefined;
+      const mk = keyOf(m.bd, pg ?? -1);
+      const changed = mk !== S.lastBd[uid];
       S.lastBd[uid] = mk;
-      const okFirst = !first || S.role === "student";
-      if (S.follow === "on" && okFirst && mk !== S.key && now > S.followBlockUntil) {
-        const pg = typeof m.pg === "number" && m.pg >= 0 ? m.pg : undefined;
+      if (m.bd !== S.bid) {
         if (S.boards.find((b) => b.id === m.bd)) gotoBoard(m.bd, { remote: true, pg });
         else { S.pendingBd = m.bd; if (pg !== undefined) S.boardPg.set(m.bd, pg); }
-      }
+      } else if (changed && pg !== undefined && pg !== S.pg) gotoBoard(m.bd, { remote: true, pg });
     }
     // カーソル
     if (m.cn && m.cn !== (S.cursors[uid] && S.cursors[uid].n)) {
@@ -397,6 +424,8 @@ function onMembers() {
     }
   }
   renderMembers();
+  renderPageBar();
+  if (!$("#boards").hidden) renderBoardList();
 }
 // 右下：相手を小さな丸（頭文字）で出す。押すと名前
 function renderMembers() {
