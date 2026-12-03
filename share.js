@@ -218,7 +218,7 @@ async function render() {
     if (split) { const k = document.createElement("section"); k.id = "kai"; main.appendChild(k); }
   }
   if (split) renderKai(kai, keys);
-  setInk(`${b.id}_p${imgPg}`);
+  setInk(`${b.id}_${(meta.pid && meta.pid[imgPg]) || "p" + imgPg}`); // 書き込みはページの ID ごと（登録し直してもずれない）
   // となりのページを先に読んでおく
   for (const d of [1, -1]) if (st.pg + d >= 0 && st.pg + d < n) urlOf(`${base}/${kind}/${st.pg + d}`);
   if (b.kind === "tpl" && meta.ans && !split) urlOf(`${base}/${kind === "ans" ? "img" : "ans"}/${st.pg}`);

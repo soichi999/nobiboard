@@ -61,7 +61,7 @@ const S = {
   drawing: null, sel: null, lasso: null, erase: null, move: null,
   penSeen: false, scribble: store.get("scribble", "on"), laserMode: store.get("laserMode", "trail"), eraseMode: store.get("eraseMode", "part"), fingerMode: store.get("finger", "auto"), follow: store.get("follow", "on"),
   members: {}, lastBd: {}, followBlockUntil: 0, pendingBd: null,
-  imgs: new Map(), tplIndex: {}, lasers: {}, myLaser: null, cursors: {}, myCursor: null, cursorAt: 0, cursorN: 0,
+  imgs: new Map(), tplIndex: {}, tplLayouts: new Map(), tplWait: new Map(), lasers: {}, myLaser: null, cursors: {}, myCursor: null, cursorAt: 0, cursorN: 0,
   connected: false, everConnected: false,
 };
 // ノビノートから開いたとき：#s=生徒ID&role=teacher|student&name=名前
@@ -207,15 +207,29 @@ const curBoard = () => S.boards.find((b) => b.id === S.bid);
 
 // 徹底基礎演習・PDF のボードは1ページずつ。書き込みもページごとに分ける（ink/{ボードID}_p{番号}）
 const isDoc = (b) => b && (b.kind === "tpl" || b.kind === "pdf");
-const keyOf = (bid, pg) => (pg >= 0 ? `${bid}_p${pg}` : bid);
+// 書き込みはページの「ID」にひもづける。教材を登録し直してページがずれても、同じ中身のページに出る。
+// ID がまだない教材は p0, p1 …（前と同じ保存場所）
+const pidOf = (bid, pg) => { const L = S.tplLayouts.get(bid); return (L && L.pid && L.pid[pg]) || `p${pg}`; };
+const keyOf = (bid, pg) => (pg >= 0 ? `${bid}_${pidOf(bid, pg)}` : bid);
+// 徹底基礎演習などの教材のページの並び（ID つき）を読んでおく。読めるまでボードは開かない
+function loadTplLayout(b) {
+  if (!S.tplWait.has(b.id)) S.tplWait.set(b.id, get(ref(db, docBase(b) + "/meta")).then((s) => {
+    const m = s.val() || {}, hs = m.hs || [];
+    S.tplLayouts.set(b.id, { id: b.id, base: docBase(b), hs, n: hs.length, pid: m.pid || null });
+  }).catch(() => S.tplLayouts.set(b.id, { id: b.id, base: docBase(b), hs: [], n: 0, pid: null })));
+  return S.tplWait.get(b.id);
+}
 function gotoBoard(bid, opts = {}) {
   if (!bid) return;
   if (!opts.remote && coaching() && bid !== teacherNow().bd) { toast("授業中は、先生が開いているボードになります", 2200); return; }
   if (!opts.remote && opts.pg !== undefined && bid === S.bid && !hwPageOK(opts.pg)) { toast("宿題の問題のページだけ開けます", 1800); return; }
   const b = S.boards.find((x) => x.id === bid);
   const doc = isDoc(b);
+  if (b && b.kind === "tpl" && !S.tplLayouts.has(bid)) { loadTplLayout(b).then(() => gotoBoard(bid, opts)); return; }
   let pg = doc ? (opts.pg ?? S.boardPg.get(bid) ?? store.get("pg_" + S.room + "_" + bid, 0)) : -1;
-  if (doc && S.layout && S.layout.id === bid) pg = Math.max(0, Math.min(S.layout.n - 1, pg));
+  const tl = S.tplLayouts.get(bid);
+  if (tl && tl.n) pg = Math.max(0, Math.min(tl.n - 1, pg));
+  else if (doc && S.layout && S.layout.id === bid) pg = Math.max(0, Math.min(S.layout.n - 1, pg));
   // 宿題（授業中ではないとき）：宿題の教材のボードは、宿題の問題があるページにしか入れない
   const L = hwLimitFor(b);
   if (L && !L.has(pg)) pg = hwPageOf(HW.ids[hwState.i]) ?? Math.min(...L);
@@ -233,7 +247,7 @@ function gotoBoard(bid, opts = {}) {
   if (boardChanged) {
     store.set("lastBoard_" + S.room, bid);
     S.layout = null;
-    if (doc) loadLayout(b);
+    if (tl && tl.n) { S.layout = tl; dirtyBase = true; } else if (doc) loadLayout(b);
     if (S.role === "teacher" && shareMode === "a" && S.room) set(rref("share/mode"), "q");
   }
   const r = rref(inkPath(S.key));
@@ -330,8 +344,8 @@ function deleteBoard(id) {
   if (!confirm(`「${b.name}」を削除しますか？\n書き込みも消え、元に戻せません。`)) return;
   S.undo = S.undo.filter((u) => u.bid !== id); S.redo = S.redo.filter((u) => u.bid !== id);
   const upd = { [`boards/${id}`]: null, [`ink/${id}`]: null, [`pdf/${id}`]: null };
-  const finish = (n) => { for (let i = 0; i < n; i++) upd[`ink/${id}_p${i}`] = null; roomUpdate(upd); };
-  if (isDoc(b)) get(ref(db, docBase(b) + "/meta")).then((m) => finish(((m.val() || {}).hs || []).length || 200)).catch(() => finish(200));
+  const finish = (n, pid) => { for (let i = 0; i < n; i++) { upd[`ink/${id}_p${i}`] = null; if (pid && pid[i]) upd[`ink/${id}_${pid[i]}`] = null; } roomUpdate(upd); };
+  if (isDoc(b)) get(ref(db, docBase(b) + "/meta")).then((m) => { const v = m.val() || {}; finish((v.hs || []).length || 200, v.pid); }).catch(() => finish(200));
   else finish(0);
   if (id === S.bid) { const other = S.boards.find((x) => x.id !== id); S.bid = null; gotoBoard(other.id); }
 }
@@ -1817,7 +1831,65 @@ async function importDoc(file, opt = {}) {
   }
 }
 // 徹底基礎演習の問題を登録する（管理用。?debug のときだけ使える）
-async function uploadTemplate(src, file, opt = { noRed: true }) {
+// ---------- ページの ID（登録し直してもずれないように） ----------
+// ページの文字を読み、前に登録したページと中身がいちばん近いものに同じ ID を付ける。新しいページには新しい ID
+async function pageTexts(file) {
+  const pdfjs = await import(PDFJS + "build/pdf.min.mjs");
+  pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + "build/pdf.worker.min.mjs";
+  const doc = await pdfjs.getDocument({ data: await file.arrayBuffer(), cMapUrl: PDFJS + "cmaps/", cMapPacked: true, standardFontDataUrl: PDFJS + "standard_fonts/" }).promise;
+  const out = [];
+  try {
+    for (let k = 0; k < Math.min(doc.numPages, PDF_MAX); k++) {
+      const tc = await (await doc.getPage(k + 1)).getTextContent();
+      out.push(tc.items.map((i) => i.str).join("").normalize("NFKC").replace(/\s+/g, "").slice(0, 1500));
+    }
+  } finally { doc.destroy(); }
+  return out;
+}
+function bigrams(s) { const m = new Map(); for (let i = 0; i < s.length - 1; i++) { const g = s.slice(i, i + 2); m.set(g, (m.get(g) || 0) + 1); } return m; }
+function textSim(a, b) {
+  if (!a.size && !b.size) return 1;
+  let both = 0, na = 0, nb = 0;
+  for (const v of a.values()) na += v; for (const v of b.values()) nb += v;
+  for (const [g, v] of a) if (b.has(g)) both += Math.min(v, b.get(g));
+  return (2 * both) / (na + nb || 1);
+}
+// ページにある問題（単元の記号＋問題番号）。同じ問題が載っているページどうしは、文字の並びが変わっても同じページとみなしやすくする
+const probsOf = (s) => { const u = (s.match(/([A-J])(?=[\u3040-\u9fff])/) || ["", ""])[1]; return new Set([...s.matchAll(/問(\d+)[.．]/g)].map((m) => u + m[1])); };
+function matchPages(oldTx, oldPid, newTx) {
+  const A = oldTx.map(bigrams), B = newTx.map(bigrams), PA = oldTx.map(probsOf), PB = newTx.map(probsOf), pairs = [];
+  for (let j = 0; j < B.length; j++) for (let i = 0; i < A.length; i++) {
+    let both = 0; for (const q of PA[i]) if (PB[j].has(q)) both++;
+    const s = textSim(A[i], B[j]) + (PA[i].size ? 0.3 * both / PA[i].size : 0);
+    if (s >= 0.55) pairs.push([s - Math.abs(i - j) * 1e-4, i, j]); // 同じくらい似ていれば、近い位置のページを選ぶ
+  }
+  pairs.sort((x, y) => y[0] - x[0]);
+  const usedO = new Set(), pid = new Array(newTx.length).fill(null);
+  for (const [, i, j] of pairs) { if (usedO.has(i) || pid[j]) continue; usedO.add(i); pid[j] = oldPid[i]; }
+  const taken = new Set(pid.filter(Boolean));
+  return pid.map((p) => { if (p) return p; let q; do q = "n" + randId(7); while (taken.has(q)); taken.add(q); return q; });
+}
+async function pageIds(src, file, prevFile) {
+  const tx = await pageTexts(file);
+  const old = (await get(ref(db, `templates/${src}/meta`))).val() || {};
+  const oldN = (old.hs || []).length;
+  let oldTx = old.tx, oldPid = old.pid || Array.from({ length: oldN }, (_, i) => `p${i}`);
+  if (!oldTx && prevFile) { oldTx = await pageTexts(prevFile); oldPid = old.pid || oldTx.map((_, i) => `p${i}`); }
+  // 初めての登録（前のページの文字がない）は p0, p1 …。今までの書き込みの保存場所と同じ
+  const pid = oldTx ? matchPages(oldTx, oldPid, tx) : tx.map((_, i) => `p${i}`);
+  return { pid, tx };
+}
+// 今登録してある教材に、画像は入れ直さずにページ ID と文字だけを足す（file は今登録してある PDF）
+async function fillPageIds(src, file) {
+  const m = (await get(ref(db, `templates/${src}/meta`))).val();
+  if (!m) throw new Error("not registered " + src);
+  const tx = await pageTexts(file);
+  if (tx.length !== (m.hs || []).length) throw new Error(`page count differs: ${tx.length} vs ${(m.hs || []).length}`);
+  await update(ref(db, `templates/${src}/meta`), { pid: m.pid || tx.map((_, i) => `p${i}`), tx });
+  return tx.length;
+}
+async function uploadTemplate(src, file, opt = {}) {
+  opt = { noRed: true, ...opt };
   const t = TEMPLATES.find((x) => x.src === src); if (!t) throw new Error("unknown template " + src);
   const hs = [];
   await renderDoc(file, opt, async (k, url, h, n) => {
@@ -1834,7 +1906,8 @@ async function uploadTemplate(src, file, opt = { noRed: true }) {
       na++;
     });
   }
-  await set(ref(db, `templates/${src}/meta`), { n: hs.length, hs, ans: na });
+  const { pid, tx } = await pageIds(src, file, opt.prev);
+  await set(ref(db, `templates/${src}/meta`), { n: hs.length, hs, ans: na, pid, tx });
   await set(ref(db, `tplIndex/${src}`), { name: t.name, n: hs.length, at: serverTimestamp() });
   toast(`${t.name} を ${hs.length} ページ登録しました`);
   return hs.length;
@@ -1875,7 +1948,7 @@ function watchConnection() {
 let authReady;
 function main() {
   initFirebase();
-  if (DEBUG) Object.assign(window.__nb, { offline: () => goOffline(db), online: () => goOnline(db), undo, redo, setTool, gotoBoard, addBoard, deleteBoard, importDoc, uploadTemplate, roomUpdate, renderNow: () => { drawBase(); drawLive(); }, gotoPage, isScribble, openThumbs, trySnap, recognize });
+  if (DEBUG) Object.assign(window.__nb, { offline: () => goOffline(db), online: () => goOnline(db), undo, redo, setTool, gotoBoard, addBoard, deleteBoard, importDoc, uploadTemplate, fillPageIds, pageIds, pageTexts, matchPages, keyOf, roomUpdate, renderNow: () => { drawBase(); drawLive(); }, gotoPage, isScribble, openThumbs, trySnap, recognize });
   // 同じ端末の2つのウィンドウでも別の人として数えるため、ログインIDとは別に開くたびの ID を使う
   S.uid = randId(10) + Date.now().toString(36);
   authReady = signInAnonymously(auth);

@@ -131,6 +131,8 @@ boards/{8文字}/      … 前の形（招待コード）のデータ。今は�
 ## 徹底基礎演習（ⅢC など）を登録するとき（管理）
 1. `database.rules.json` の `templates` と `tplIndex` の `.write` を、いったん `"auth != null && $src.matches(/^(1a|2b|3c|ny)$/)"` に戻して `firebase deploy --only database` する。
 2. 手元で `?debug` を付けて開き、コンソールで `await __nb.uploadTemplate("3c", PDFのFile)` を実行（問題は答えの赤字を自動で消し、解答つきのページも一緒に入る）。
+   - 書き込みはページの ID（`meta.pid`）ごとに保存する。登録し直すと、前のページの文字（`meta.tx`）と比べて、中身が同じページに同じ ID を付ける。ページの区切りや問題番号が変わっても、前の書き込みは同じ中身のページに出る。中身が大きく変わったページの書き込みは出なくなる（データは残る）。
+   - `meta.tx` がまだない教材を登録し直すときは、前に登録した PDF も渡す：`uploadTemplate("3c", 新しいPDF, { prev: 前のPDF })`。今の教材に ID と文字だけを足すときは `await __nb.fillPageIds("3c", 今のPDF)`。
 3. `.write` を `"false"` に戻して、もう一度 deploy する（問題を書きかえられないように）。
 
 ## 詳しい解説（画面共有の右側）を作り直すとき
