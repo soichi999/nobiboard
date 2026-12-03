@@ -258,3 +258,8 @@ button { font: inherit; color: inherit; }
 .thumb.off { opacity: .25; cursor: not-allowed; }
 
 #selmenu[hidden] { display: none; }
+
+/* 解説の文中の式（kai.js の keepMath） */
+.mj { white-space: nowrap; }
+.mj.mj-long { white-space: normal; }
+#kaipanel p { text-wrap: pretty; }

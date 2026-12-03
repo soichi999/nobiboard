@@ -27,7 +27,32 @@ export function renderItem(container, it) {
 export function typeset(el) {
   if (window.renderMathInElement) {
     window.renderMathInElement(el, { delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }], throwOnError: false });
+    keepMath(el);
   } else setTimeout(() => typeset(el), 200); // KaTeX の読み込みを待つ
+}
+
+// 文中の式を途中で折り返さず、直後の「、。）」や直前の「（」も式と同じ行にする。
+// 画面より長い式だけは、はみ出さないように折り返しを許す
+function keepMath(el) {
+  for (const k of el.querySelectorAll(".katex")) {
+    const w = k.parentElement;
+    if (!w || w.closest(".katex-display") || w.classList.contains("mj")) continue;
+    w.classList.add("mj");
+    const t = w.nextSibling;
+    if (t && t.nodeType === 3) {
+      const m = t.data.match(/^[、。，．）」』,.:：]+/);
+      if (m) { w.appendChild(document.createTextNode(m[0])); t.data = t.data.slice(m[0].length); }
+    }
+    const u = w.previousSibling;
+    if (u && u.nodeType === 3) {
+      const m = u.data.match(/[（「『(]+$/);
+      if (m) { w.insertBefore(document.createTextNode(m[0]), w.firstChild); u.data = u.data.slice(0, -m[0].length); }
+    }
+  }
+  requestAnimationFrame(() => {
+    const max = el.clientWidth - 8;
+    for (const w of el.querySelectorAll(".mj")) if (w.getBoundingClientRect().width > max) w.classList.add("mj-long");
+  });
 }
 
 // グラフ：{"x":[x0,x1],"y":[y0,y1],"f":["式"],"dom":[[a,b]],"dots":[[x,y]],"odots":[[x,y]],"labels":[[x,y,"文字"]],"vlines":[a],"hlines":[b]}
