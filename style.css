@@ -225,6 +225,11 @@ button { font: inherit; color: inherit; }
 #hwbar button:disabled { opacity: .35; }
 #hwNow { font-weight: 600; white-space: nowrap; }
 .hwsp { flex: 1; }
+#hwbar .hwdone { font-weight: 700; padding: 5px 12px; }
+#hwbar .hwdone::before { content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; border: 2px solid #b34700; border-radius: 4px; background: #fff; }
+#hwbar .hwdone.on { background: #03af7a; border-color: #03af7a; color: #fff; }
+#hwbar .hwdone.on::before { content: "✓"; border-color: #fff; background: #fff; color: #03af7a; font-size: 12px; line-height: 14px; text-align: center; }
+#hwCount { font-variant-numeric: tabular-nums; white-space: nowrap; color: #6b6f76; }
 #hwbar .hwkai { background: #ff4b00; border-color: #ff4b00; color: #fff; font-weight: 700; padding: 5px 16px; }
 #hwbar .hwkai.on { background: #fff; color: #c43a00; }
 /* 解説パネル（右の約1/3） */

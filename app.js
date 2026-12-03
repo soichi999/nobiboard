@@ -402,14 +402,20 @@ const HW = (() => {
   return TEMPLATES.find((t) => t.src === src) && ids.length ? { src, ids } : null;
 })();
 let hwStarted = false;
-const hwState = { i: 0, kai: null, open: false, tab: null };
+const hwState = { i: 0, kai: null, open: false, tab: null, done: {} };
 const hwLabel = (id) => { const it = hwState.kai && hwState.kai.items[id]; return (it ? it.t : id.replace(/^([A-Z])/, "$1 問")).replace(/\s+/g, ""); };
 function hwPageOf(id) {
   const k = hwState.kai; if (!k) return undefined;
   const p = k.pages.findIndex((ids) => ids.includes(id));
   return p < 0 ? undefined : (k.qp ? k.qp[p] : p);
 }
+// 宿題の「やった」：rooms/{部屋}/hw/{教材}/{問題ID} = { r: 役割, at: 時刻 }。ノビノートもここを読む
+function hwDoneToggle() {
+  const id = HW.ids[hwState.i]; if (!id) return;
+  set(rref(`hw/${HW.src}/${id}`), hwState.done[id] ? null : { r: S.role, at: serverTimestamp() });
+}
 async function hwStart() {
+  unsubs.push(onValue(rref(`hw/${HW.src}`), (snap) => { hwState.done = snap.val() || {}; hwRender(); }));
   hwState.kai = await loadKaisetsu(HW.src);
   $("#hwbar").hidden = false; resize();
   hwGo(0, true);
@@ -452,6 +458,10 @@ function hwRender() {
   $("#hwPrev").disabled = hwState.i <= 0;
   $("#hwNext").disabled = hwState.i >= ids.length - 1;
   $("#hwKai").classList.toggle("on", hwState.open);
+  const did = !!hwState.done[ids[hwState.i]];
+  $("#hwDone").classList.toggle("on", did);
+  $("#hwDone").textContent = did ? "やった" : "やった？";
+  $("#hwCount").textContent = `${ids.filter((x) => hwState.done[x]).length}/${ids.length}問`;
   $("#kaipanel").hidden = !hwState.open;
   if (hwState.open) renderKaiPanel();
 }
@@ -1713,6 +1723,7 @@ const actions = {
   shareMode: toggleShareMode,
   hwPrev: () => hwGo(hwState.i - 1),
   hwNext: () => hwGo(hwState.i + 1),
+  hwDone: () => hwDoneToggle(),
   hwKai: () => { hwState.open = !hwState.open; if (hwState.open) loadKatex(); kaiShift(); hwRender(); },
   kaiClose: () => { hwState.open = false; kaiShift(); hwRender(); },
   prevPage: () => { const p = stepPg(-1); if (p !== null) gotoPage(p); },

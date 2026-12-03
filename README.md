@@ -60,6 +60,7 @@ https://soichi999.github.io/nobiboard/?s=生徒ID&role=student
 ```
 https://soichi999.github.io/nobiboard/?s=生徒ID&role=student&hw=1a:C3,C4,C5
 ```
+- 宿題のバーの「やった？」を押すと、その問題に「やった」が付く。保存場所は `rooms/{生徒ID}/hw/{教材}/{問題ID}` = `{ r: 押した人の役割, at: 時刻 }`（消すと null）。ノビノートはここを読んで、宿題の `cleared` に合わせられる。
 - `hw` は「教材:問題ID,…」。問題IDは `kaisetsu/{1a|2b|3c}.json` の `items` のキー（A1, C3 など）。
 - 開くと、その教材の問題ボード（なければ作る）の、最初の問題のページが開く。
 - 上に宿題の帯（「宿題 C問3〜C問5」、◀ ▶ で前・次の問題）。
