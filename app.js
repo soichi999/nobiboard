@@ -25,6 +25,7 @@ const TEMPLATES = [
   { src: "1a", name: "徹底基礎演習（数学ⅠA）" },
   { src: "2b", name: "徹底基礎演習（数学ⅡB）" },
   { src: "3c", name: "徹底基礎演習（数学ⅢC）" },
+  { src: "ny", name: "入試演習（数学ⅠAⅡBⅢC）" },
 ];
 // 色覚の違いがあっても見分けやすい配色（カラーユニバーサルデザイン推奨配色をもとに）
 const COLORS = {
@@ -1757,7 +1758,7 @@ function removeRed(ctx, w, h) {
   ctx.putImageData(im, 0, 0);
 }
 const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/";
-const PDF_MAX = 120;
+const PDF_MAX = 160;
 // ファイルを1ページずつ画像にして onPage(番号, 画像, 高さ) に渡す
 async function renderDoc(file, opt, onPage) {
   const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);

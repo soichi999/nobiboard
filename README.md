@@ -114,13 +114,13 @@ https://soichi999.github.io/nobiboard/?s=生徒ID&role=student&hw=1a:C3,C4,C5
 ### データの形
 ```
 rooms/{部屋ID}/                 … 生徒ごと（ノビノートの生徒ID）
-  boards/{ボードID}   … { o: 並び順, name, kind: free|tpl|pdf, bg: 紙, src: 1a|2b|3c }
+  boards/{ボードID}   … { o: 並び順, name, kind: free|tpl|pdf, bg: 紙, src: 1a|2b|3c|ny }
   ink/{ボードID}（問題のボードは {ボードID}_p{ページ番号}）/{線ID} … { u: 書いた人, k: pen|hl, c: 色, w: 太さ, pr: 筆圧あり, v: 版, d: 書き終わり, p: { a00000: "x,y,筆圧;…", … } }
   pdf/{ボードID}/meta, img/{番号} … 読み込んだ PDF・画像
   who/{開いた人ID}   … { n: 名前, r: teacher|student, bd: 見ているボード, cx,cy: カーソル, lz: 消えるペン }
-templates/{1a|2b|3c}/meta, img/{番号}, ans/{番号} … 徹底基礎演習の問題（答えの赤字を消したページ画像）と解答つきのページ画像。書き込み禁止
+templates/{1a|2b|3c|ny}/meta, img/{番号}, ans/{番号} … 徹底基礎演習の問題（答えの赤字を消したページ画像）と解答つきのページ画像。書き込み禁止
 rooms/{部屋ID}/share/mode … 画面共有ページに映すもの（q: 問題、a: 解答・解説）
-tplIndex/{1a|2b|3c} … 登録済みの問題集の一覧
+tplIndex/{1a|2b|3c|ny} … 登録済みの問題集の一覧（ny は入試演習。解説データはなく、画面共有の「解説へ」では解答つきのページを出す）
 boards/{8文字}/      … 前の形（招待コード）のデータ。今は使っていない
 ```
 紙の座標は横 1000 = A4 の幅。画面の大きさが違っても同じ位置に線が出ます。
@@ -129,7 +129,7 @@ boards/{8文字}/      … 前の形（招待コード）のデータ。今は�
 ペンは「太さの近い部分をまとめた線」を丸い端で重ねて描きます（筆圧で太さが変わる）。前は輪郭を塗りつぶす方式で、急に曲がる所に細い切れ目が出ていました。
 
 ## 徹底基礎演習（ⅢC など）を登録するとき（管理）
-1. `database.rules.json` の `templates` と `tplIndex` の `.write` を、いったん `"auth != null && $src.matches(/^(1a|2b|3c)$/)"` に戻して `firebase deploy --only database` する。
+1. `database.rules.json` の `templates` と `tplIndex` の `.write` を、いったん `"auth != null && $src.matches(/^(1a|2b|3c|ny)$/)"` に戻して `firebase deploy --only database` する。
 2. 手元で `?debug` を付けて開き、コンソールで `await __nb.uploadTemplate("3c", PDFのFile)` を実行（問題は答えの赤字を自動で消し、解答つきのページも一緒に入る）。
 3. `.write` を `"false"` に戻して、もう一度 deploy する（問題を書きかえられないように）。
 
