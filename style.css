@@ -268,3 +268,16 @@ button { font: inherit; color: inherit; }
 .mj { white-space: nowrap; }
 .mj.mj-long { white-space: normal; }
 #kaipanel p { text-wrap: pretty; }
+
+/* 先生の解説パネル：右に小さめ。問題のタブの下に小問（1）（2）…のタブ */
+#kaipanel.teach { width: clamp(240px, 26vw, 380px); }
+#kaipanel.teach #kaiBody { font-size: 14px; line-height: 1.7; padding: 10px 14px 30px; }
+#kaipanel.teach #kaiBody h2 { font-size: 16px; }
+#kaipanel.teach #kaiBody h3 { font-size: 14px; }
+#kaipanel.teach #kaiTabs button { padding: 3px 10px; font-size: 13px; }
+#kaiTabs .subtabs { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; }
+#kaiTabs .subtabs button { background: #fff; border: 1px solid #f1b27c; color: #c43a00; padding: 2px 10px; font-size: 13px; border-radius: 99px; font-weight: 700; }
+#kaiTabs .subtabs button.on { background: #c43a00; color: #fff; border-color: #c43a00; }
+#kaiOpen { position: fixed; z-index: 4; right: 0; top: calc(var(--panel-top, 90px) + 12px); border: 1px solid #f1b27c; border-right: 0; background: #fff; color: #c43a00;
+  font-weight: 700; padding: 8px 10px; border-radius: 10px 0 0 10px; writing-mode: vertical-rl; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.1); }
+#kaiOpen[hidden] { display: none; }

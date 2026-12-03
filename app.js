@@ -257,7 +257,7 @@ function gotoBoard(bid, opts = {}) {
   S.lastBd[S.uid] = S.key;
   const saved = S.views.get(S.key);
   if (saved) { Object.assign(S.view, saved); dirtyBase = dirtyLive = true; } else fitView();
-  renderBoardName(); renderBoardList(); syncMenu(); renderPageBar();
+  renderBoardName(); renderBoardList(); syncMenu(); renderPageBar(); teachKai();
   setPresence({ bd: bid, pg });
 }
 function gotoPage(pg) { if (S.bid) gotoBoard(S.bid, { pg }); }
@@ -493,6 +493,64 @@ function renderKaiPanel() {
   }
   renderItem(body, k.items[hwState.tab]);
   body.scrollTop = 0;
+}
+
+// ---------- 先生の解説パネル（宿題でないとき、先生の画面の右に小さく出し続ける） ----------
+// 今のページの問題ごと・小問（1）（2）…ごとに、答えと解説を出す
+const tk = { open: store.get("teachKai", true), tab: null, sub: 0, src: null, kai: null, shifted: false };
+async function teachKai() {
+  if (HW || S.role !== "teacher") return;
+  const b = curBoard(), panel = $("#kaipanel");
+  const src = b && b.kind === "tpl" && S.pg >= 0 ? b.src : null;
+  if (src && tk.src !== src) { tk.src = src; tk.kai = await loadKaisetsu(src); loadKatex(); }
+  const keys = src && tk.kai ? (tk.kai.pages[S.pg] || []) : [];
+  const show = keys.length > 0;
+  panel.classList.add("teach");
+  panel.hidden = !(show && tk.open);
+  $("#kaiOpen").hidden = !(show && !tk.open);
+  teachShift(show && tk.open);
+  if (!show || !tk.open) return;
+  if (!keys.includes(tk.tab)) { tk.tab = keys[0]; tk.sub = 0; }
+  const tabs = $("#kaiTabs"), body = $("#kaiBody");
+  tabs.innerHTML = "";
+  for (const id of keys) {
+    const t = document.createElement("button");
+    t.textContent = hwLabelOf(tk.kai, id).replace(/^[A-Z]/, "");
+    t.className = id === tk.tab ? "on" : "";
+    t.onclick = () => { tk.tab = id; tk.sub = 0; teachKai(); };
+    tabs.appendChild(t);
+  }
+  const it = tk.kai.items[tk.tab];
+  if (!it) { renderItem(body, null); return; }
+  // 小問ごとに分ける：<h3>(1) …</h3> から次の <h3> まで
+  const parts = it.h.split(/(?=<h3>)/), head = parts[0].startsWith("<h3>") ? "" : parts.shift();
+  if (tk.sub >= parts.length) tk.sub = 0;
+  if (parts.length > 1) {
+    const row = document.createElement("div"); row.className = "subtabs";
+    parts.forEach((p, i) => {
+      const m = p.match(/^<h3>\s*(\([^)]*\)|（[^）]*）)/);
+      const t = document.createElement("button");
+      t.textContent = m ? m[1].replace(/[（）]/g, (c) => (c === "（" ? "(" : ")")) : String(i + 1);
+      t.className = i === tk.sub ? "on" : "";
+      t.onclick = () => { tk.sub = i; teachKai(); };
+      row.appendChild(t);
+    });
+    tabs.appendChild(row);
+  }
+  renderItem(body, { t: it.t, s: it.s, h: head + (parts.length ? parts[tk.sub] : "") });
+  body.scrollTop = 0;
+}
+const hwLabelOf = (k, id) => { const it = k && k.items[id]; return (it ? it.t : id.replace(/^([A-Z])/, "$1 問")).replace(/\s+/g, ""); };
+// パネルが出ているあいだは、紙を左に寄せて問題が隠れないようにする
+function teachShift(on) {
+  if (on === tk.shifted) return;
+  tk.shifted = on;
+  if (on) {
+    tk.prevX = S.view.x;
+    const avail = vw - Math.min(Math.max(240, vw * 0.26), 380);
+    if (avail > 200) S.view.x = Math.min(S.view.x, Math.max(8, (avail - W * S.view.s) / 2));
+  } else if (tk.prevX != null) { S.view.x = tk.prevX; tk.prevX = null; }
+  dirtyBase = dirtyLive = true;
 }
 
 // ---------- 参加者・ボード合わせ・消えるペン・カーソル ----------
@@ -1726,7 +1784,8 @@ const actions = {
   hwNext: () => hwGo(hwState.i + 1),
   hwDone: () => hwDoneToggle(),
   hwKai: () => { hwState.open = !hwState.open; if (hwState.open) loadKatex(); kaiShift(); hwRender(); },
-  kaiClose: () => { hwState.open = false; kaiShift(); hwRender(); },
+  kaiClose: () => { if (!HW) { tk.open = false; store.set("teachKai", false); teachKai(); return; } hwState.open = false; kaiShift(); hwRender(); },
+  kaiOpen: () => { tk.open = true; store.set("teachKai", true); teachKai(); },
   prevPage: () => { const p = stepPg(-1); if (p !== null) gotoPage(p); },
   thumbs: () => { closePops(); openThumbs(); },
   closeThumbs: () => { $("#thumbs").hidden = true; },
