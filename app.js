@@ -25,7 +25,8 @@ const TEMPLATES = [
   { src: "1a", name: "徹底基礎演習（数学ⅠA）" },
   { src: "2b", name: "徹底基礎演習（数学ⅡB）" },
   { src: "3c", name: "徹底基礎演習（数学ⅢC）" },
-  { src: "ny", name: "入試演習（数学ⅠAⅡBⅢC）", keepRed: true }, // 解説のページの赤い解答は消さない（問題のページには赤がない）
+  // 入試問題の「解答・解説」のページ（問題の次のページ）だけ、赤い解答を消さずに出す。解き方の型の例題・練習の答えは消す
+  { src: "ny", name: "入試演習（数学ⅠAⅡBⅢC）", keepRed: (tx) => /第.章問\d+解答・解説/.test(tx) },
 ];
 // 色覚の違いがあっても見分けやすい配色（カラーユニバーサルデザイン推奨配色をもとに）
 const COLORS = {
@@ -1791,7 +1792,7 @@ async function renderDoc(file, opt, onPage) {
     const bmp = await createImageBitmap(file);
     const c = document.createElement("canvas"); c.width = bmp.width; c.height = bmp.height;
     const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0);
-    if (opt.noRed) removeRed(x, c.width, c.height);
+    if (typeof opt.noRed === "function" ? opt.noRed(0) : opt.noRed) removeRed(x, c.width, c.height);
     await onPage(0, toJpeg(c, c.width, c.height), pageHeightFor(c.width, c.height), 1);
     return 1;
   }
@@ -1809,7 +1810,7 @@ async function renderDoc(file, opt, onPage) {
       const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
       // intent "print" にすると、画面が裏にあっても止まらずに描ける
       await page.render({ canvasContext: x, viewport: vp, intent: "print" }).promise;
-      if (opt.noRed) removeRed(x, c.width, c.height);
+      if (typeof opt.noRed === "function" ? opt.noRed(k) : opt.noRed) removeRed(x, c.width, c.height);
       const url = toJpeg(c, c.width, c.height), h = pageHeightFor(c.width, c.height);
       c.width = c.height = 0; page.cleanup();
       await onPage(k, url, h, n);
@@ -1901,7 +1902,8 @@ async function fillPageIds(src, file) {
 }
 async function uploadTemplate(src, file, opt = {}) {
   const t = TEMPLATES.find((x) => x.src === src); if (!t) throw new Error("unknown template " + src);
-  opt = { noRed: !t.keepRed, ...opt };
+  const { pid, tx } = await pageIds(src, file, opt.prev); // 先に前の登録の文字と比べておく（このあと meta を書きかえる）
+  opt = { noRed: typeof t.keepRed === "function" ? (k) => !t.keepRed(tx[k] || "") : !t.keepRed, ...opt };
   const hs = [];
   await renderDoc(file, opt, async (k, url, h, n) => {
     toast(`問題を登録しています… ${k + 1} / ${n}`, 60000, true);
@@ -1917,7 +1919,6 @@ async function uploadTemplate(src, file, opt = {}) {
       na++;
     });
   }
-  const { pid, tx } = await pageIds(src, file, opt.prev);
   await set(ref(db, `templates/${src}/meta`), { n: hs.length, hs, ans: na, pid, tx });
   await set(ref(db, `tplIndex/${src}`), { name: t.name, n: hs.length, at: serverTimestamp() });
   toast(`${t.name} を ${hs.length} ページ登録しました`);
