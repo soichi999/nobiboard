@@ -1843,7 +1843,7 @@ function removeRed(ctx, w, h) {
   ctx.putImageData(im, 0, 0);
 }
 const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/";
-const PDF_MAX = 200;
+const PDF_MAX = 300;
 // ファイルを1ページずつ画像にして onPage(番号, 画像, 高さ) に渡す
 async function renderDoc(file, opt, onPage) {
   const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
