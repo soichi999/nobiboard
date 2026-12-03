@@ -164,7 +164,9 @@ function kaiOf(src) {
   return kaiCache.get(src);
 }
 
+let renderGen = 0;
 async function render() {
+  const gen = ++renderGen; // あとから呼ばれた render があれば、古いほうは途中でやめる（古いページが後から出ないように）
   if (st.follow) {
     const L = leader();
     if (L) { st.bd = L.bd; if (typeof L.pg === "number" && L.pg >= 0) st.pg = L.pg; }
@@ -180,16 +182,20 @@ async function render() {
   if (b.kind === "free") { $("#page").textContent = ""; return msg("いまはフリーボードです。\n徹底基礎演習のボードを開くと、ここに問題が出ます。"); }
   const base = b.kind === "tpl" ? `templates/${b.src}` : `rooms/${room}/pdf/${b.id}`;
   const meta = await metaOf(base);
+  if (gen !== renderGen) return;
   const n = meta.n || (meta.hs || []).length;
   if (!n) return msg("ページを読み込んでいます…");
   st.pg = Math.max(0, Math.min(n - 1, st.pg));
   $("#page").textContent = `${st.pg + 1} / ${n} ページ`;
   const kai = st.mode === "a" && b.kind === "tpl" ? await kaiOf(b.src) : null;
+  if (gen !== renderGen) return;
   const keys = (kai && kai.pages[st.pg]) || [];
   const split = keys.length > 0;
   let imgPg = st.pg, kind = "img";
-  if (split) imgPg = kai.qp ? kai.qp[st.pg] : st.pg; // 左は問題のページ（解答・解説のページを開いていても）
-  else if (st.mode === "a" && b.kind === "tpl" && meta.ans) kind = "ans";
+  if (split) imgPg = kai.qp ? kai.qp[st.pg] : st.pg; // 左は問題のページ
+  // 先生が解答・解説のページを開いて書いているときは、そのページ（答えつき）と書き込みを左に出す
+  if (split && imgPg !== st.pg) { imgPg = st.pg; if (meta.ans) kind = "ans"; }
+  else if (!split && st.mode === "a" && b.kind === "tpl" && meta.ans) kind = "ans";
   const path = `${base}/${kind}/${imgPg}`;
   const keyStr = keys.join(",");
   if (keyStr !== st.keys) { st.keys = keyStr; st.ki = 0; }
@@ -197,6 +203,7 @@ async function render() {
   const shownKey = `${path}|${split ? keyStr + "#" + st.ki : ""}`;
   if (st.shown === shownKey) return;
   const url = await urlOf(path);
+  if (gen !== renderGen) return;
   if (!url) return msg("このページの画像がありません");
   const main = $("#main");
   const imgChanged = !st.shown.startsWith(path + "|") || !!main.querySelector("#kai") !== split;

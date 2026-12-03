@@ -134,6 +134,7 @@ function onInk(snap) {
   s.shape = null; s.bb = null;
   if (DEBUG) dbg.recv.push({ id, n: s.pts.length, d: s.d, t: Date.now() });
   if (s.d || was) dirtyBase = true;
+  if (S.sel && S.sel.ids.has(id) && !S.move) { S.sel.bb = selBox(S.sel.ids); placeSelMenu(); }
   dirtyLive = true;
 }
 function onInkRemoved(snap) {
@@ -212,8 +213,11 @@ function gotoBoard(bid, opts = {}) {
   if (!opts.remote && opts.pg !== undefined && bid === S.bid && !hwPageOK(opts.pg)) { toast("宿題の問題のページだけ開けます", 1800); return; }
   const b = S.boards.find((x) => x.id === bid);
   const doc = isDoc(b);
-  let pg = doc ? (opts.pg ?? S.boardPg.get(bid) ?? 0) : -1;
+  let pg = doc ? (opts.pg ?? S.boardPg.get(bid) ?? store.get("pg_" + S.room + "_" + bid, 0)) : -1;
   if (doc && S.layout && S.layout.id === bid) pg = Math.max(0, Math.min(S.layout.n - 1, pg));
+  // 宿題（授業中ではないとき）：宿題の教材のボードは、宿題の問題があるページにしか入れない
+  const L = hwLimitFor(b);
+  if (L && !L.has(pg)) pg = hwPageOf(HW.ids[hwState.i]) ?? Math.min(...L);
   if (bid === S.bid && pg === S.pg) return;
   endActiveTool(true);
   clearSel();
@@ -221,9 +225,10 @@ function gotoBoard(bid, opts = {}) {
   for (const u of boardUnsubs) u();
   boardUnsubs = [];
   S.strokes.clear();
+  for (const L of Object.values(S.lasers)) L.strokes = [];
   const boardChanged = bid !== S.bid;
   S.bid = bid; S.pg = pg; S.key = keyOf(bid, pg);
-  if (doc) S.boardPg.set(bid, pg);
+  if (doc) { S.boardPg.set(bid, pg); store.set("pg_" + S.room + "_" + bid, pg); }
   if (boardChanged) {
     store.set("lastBoard_" + S.room, bid);
     S.layout = null;
@@ -409,9 +414,10 @@ function hwGo(i, first) {
   hwRender();
 }
 // 宿題のとき（授業中ではないとき）は、宿題の問題があるページだけ開ける
-function hwLimit() {
+function hwLimit() { return hwLimitFor(curBoard()); }
+function hwLimitFor(b) {
   if (!HW || !hwState.kai || coaching()) return null;
-  const b = curBoard(); if (!b || b.kind !== "tpl" || b.src !== HW.src) return null;
+  if (!b || b.kind !== "tpl" || b.src !== HW.src) return null;
   const set = new Set();
   hwState.kai.pages.forEach((ids, p) => { if (ids.some((id) => HW.ids.includes(id))) set.add(p); });
   return set.size ? set : null;
@@ -519,6 +525,7 @@ function onMembers() {
       }
     }
   }
+  if (HW && hwStarted && S.bid && !hwPageOK(S.pg)) gotoBoard(S.bid, { pg: S.pg });
   renderMembers();
   renderPageBar();
   if (!$("#boards").hidden) renderBoardList();
@@ -936,6 +943,8 @@ function isScribble(pts) {
   for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
   const diag = Math.hypot(x1 - x0, y1 - y0);
   if (diag < 15 || diag > 420 || len < diag * 4) return false;
+  // 線どうしの平均の間かく（面積÷長さ）。斜線で塗るときは間があく、ぐしゃぐしゃは詰まる
+  if ((x1 - x0) * (y1 - y0) / len > 7) return false;
   // 一定の間隔に並べ直して、折り返し（120度以上の向きの変化）を数える
   const step = Math.max(2, diag / 25), rs = [pts[0]];
   for (const p of pts) { const q = rs[rs.length - 1]; if (Math.hypot(p[0] - q[0], p[1] - q[1]) >= step) rs.push(p); }
@@ -957,12 +966,15 @@ function scribbleErase(D) {
     let inside = 0;
     for (const p of s.pts) if (p[0] >= bb[0] - pad && p[0] <= bb[2] + pad && p[1] >= bb[1] - pad && p[1] <= bb[3] + pad) inside++;
     if (inside / s.pts.length < 0.75) continue;
-    // ぐしゃぐしゃの線の近くを通っているか
-    let near = false;
-    for (let i = 0; i < s.pts.length && !near; i += 2) for (let j = 1; j < sc.pts.length; j++) {
-      if (distSeg(s.pts[i][0], s.pts[i][1], sc.pts[j - 1][0], sc.pts[j - 1][1], sc.pts[j][0], sc.pts[j][1]) < sc.w + s.w + 2) { near = true; break; }
+    // 線の大部分が、ぐしゃぐしゃの線に塗りつぶされているか（ふちを1回かすっただけは消さない）
+    let hit = 0, tot = 0;
+    for (let i = 0; i < s.pts.length; i += 2) {
+      tot++;
+      for (let j = 1; j < sc.pts.length; j++) {
+        if (distSeg(s.pts[i][0], s.pts[i][1], sc.pts[j - 1][0], sc.pts[j - 1][1], sc.pts[j][0], sc.pts[j][1]) < sc.w + s.w + 4) { hit++; break; }
+      }
     }
-    if (near) targets.push(s);
+    if (tot && hit / tot >= 0.6) targets.push(s);
   }
   if (!targets.length) return false;
   // 元に戻すと、消えた線とぐしゃぐしゃの線の両方が戻る
@@ -1104,6 +1116,7 @@ function eraseAlong(a, b) {
     let run = [];
     const flush = () => {
       if (run.length >= 2) {
+        if (run.length > 8) run = rdp(run, 0.3);
         const id = push(rref(inkPath(S.key))).key;
         const piece = { id, u: s.u, k: s.k, c: s.c, w: s.w, pr: s.pr, sh: s.sh, v: 0, d: true, pts: run, keys: 1, local: true };
         S.strokes.set(id, piece);
@@ -1254,26 +1267,58 @@ function selDuplicate() {
 
 // ---------- 元に戻す・やり直す ----------
 function pushUndo(en) { S.undo.push(en); if (S.undo.length > 200) S.undo.shift(); S.redo = []; }
-function applyEntry(en, dir) {
-  const upd = {};
-  for (const it of en.items) {
-    const p = inkPath(en.key || en.bid, it.id);
-    if (en.t === "add") upd[p] = dir === "undo" ? null : it.data;
-    else upd[p] = dir === "undo" ? it.before : it.after;
+// 元に戻す・やり直すは、自分がしたことだけを戻す。
+// 相手がそのあとで変えた線・消した線には触らない（今の線が、自分が最後に書いた形のままのときだけ戻す）
+const sameInk = (cur, exp) => (!cur && !exp) || (!!cur && !!exp && (cur.v || 0) === (exp.v || 0) && (cur.n || null) === (exp.n || null));
+async function applyEntry(en, dir) {
+  const key = en.key || en.bid;
+  if (key !== S.key) {
+    if (!S.boards.find((b) => b.id === en.bid)) return "gone";
+    gotoBoard(en.bid, { pg: en.pg });
+    if (S.key !== key) return "blocked"; // 授業中・宿題で、そのページに移れないときは何もしない
   }
-  if ((en.key || en.bid) !== S.key && S.boards.find((b) => b.id === en.bid)) gotoBoard(en.bid, { pg: en.pg });
-  roomUpdate(upd);
+  const upd = {}, plan = [];
+  for (const it of en.items) {
+    const exp = en.t === "add" ? (dir === "undo" ? it.data : null) : (dir === "undo" ? it.after : it.before);
+    let to = en.t === "add" ? (dir === "undo" ? null : it.data) : (dir === "undo" ? it.before : it.after);
+    plan.push({ it, exp, to });
+  }
+  const curs = await Promise.all(plan.map((x) => get(rref(inkPath(key, x.it.id))).then((s) => s.val()).catch(() => undefined)));
+  let n = 0;
+  plan.forEach((x, i) => {
+    const cur = curs[i];
+    if (cur === undefined || !sameInk(cur, x.exp)) return; // 相手が変えたので触らない
+    let to = x.to;
+    if (to) {
+      // 書きもどす線には新しい印をつける（相手の画面も読み直す・次の戻すで見分ける）
+      to = { ...to, v: Math.max(to.v || 0, cur ? (cur.v || 0) : 0) + 1, n: randId(6) };
+      if (en.t === "add") x.it.data = to;
+      else if (dir === "undo") x.it.before = to; else x.it.after = to;
+    }
+    upd[inkPath(key, x.it.id)] = to; n++;
+  });
+  if (n) await roomUpdate(upd);
+  return n ? "ok" : "none";
 }
-function undo() {
-  if (S.drawing) return;
-  const en = S.undo.pop(); if (!en) return toast("これ以上戻せません");
-  clearSel(); applyEntry(en, "undo"); S.redo.push(en);
+let undoBusy = false;
+async function undoRedo(dir) {
+  if (S.drawing || undoBusy) return;
+  const from = dir === "undo" ? S.undo : S.redo, to = dir === "undo" ? S.redo : S.undo;
+  undoBusy = true;
+  try {
+    for (;;) {
+      const en = from.pop();
+      if (!en) { if (dir === "undo") toast("これ以上戻せません"); return; }
+      clearSel();
+      const r = await applyEntry(en, dir);
+      if (r === "blocked") { from.push(en); toast("今は、そのページの書き込みを戻せません", 1800); return; }
+      if (r === "ok") { to.push(en); return; }
+      // 相手がもう変えていて戻すものがなかったときは、その1つは飛ばして次を戻す
+    }
+  } finally { undoBusy = false; }
 }
-function redo() {
-  if (S.drawing) return;
-  const en = S.redo.pop(); if (!en) return;
-  clearSel(); applyEntry(en, "redo"); S.undo.push(en);
-}
+function undo() { undoRedo("undo"); }
+function redo() { undoRedo("redo"); }
 
 // ---------- 消えるペン（送る） ----------
 function laserAdd(p, startNew) {
