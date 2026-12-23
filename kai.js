@@ -26,9 +26,27 @@ export function renderItem(container, it) {
 }
 export function typeset(el) {
   if (window.renderMathInElement) {
+    splitLists(el);
     window.renderMathInElement(el, { delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }], throwOnError: false });
     keepMath(el);
   } else setTimeout(() => typeset(el), 200); // KaTeX の読み込みを待つ
+}
+
+// 「$x=1,\ y=2$」のように値を並べた式は、コンマの所で折り返せるように分けておく（「y=」と「2」の間で折れない）
+function splitLists(el) {
+  const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), nodes = [];
+  while (tw.nextNode()) if (tw.currentNode.data.includes("$")) nodes.push(tw.currentNode);
+  for (const n of nodes) n.data = n.data.replace(/\$\$[\s\S]*?\$\$|\$([^$]+)\$/g, (all, m) => {
+    if (m === undefined || /\\(begin|left|right)/.test(m)) return all;
+    const out = []; let depth = 0, from = 0;
+    for (let i = 0; i < m.length; i++) {
+      if ("{([".includes(m[i])) depth++; else if ("})]".includes(m[i])) depth--;
+      else if (m[i] === "," && !depth && m.startsWith("\\ ", i + 1)) { out.push(m.slice(from, i + 1)); from = i + 3; i += 2; }
+      else if (m[i] === "," && !depth && m.startsWith("\\{", i + 1)) { out.push(m.slice(from, i + 1)); from = i + 1; }
+    }
+    out.push(m.slice(from));
+    return out.map((x) => `$${x}$`).join(" ");
+  });
 }
 
 // 文中の式を途中で折り返さず、直後の「、。）」や直前の「（」も式と同じ行にする。
@@ -50,8 +68,13 @@ function keepMath(el) {
     }
   }
   requestAnimationFrame(() => {
-    const max = el.clientWidth - 8;
-    for (const w of el.querySelectorAll(".mj")) if (w.getBoundingClientRect().width > max) w.classList.add("mj-long");
+    for (const w of el.querySelectorAll(".mj")) {
+      const box = w.closest("p, div, h3, li") || el, cs = getComputedStyle(box);
+      const max = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      // 「②」のすぐ後ろの長い式は、番号だけの行ができないように途中で折り返す
+      const lead = w.previousSibling && w.previousSibling.nodeType === 3 && /^\s*[①-⑳]\s*$/.test(w.previousSibling.data) ? 22 : 0;
+      if (w.getBoundingClientRect().width + lead > max) w.classList.add("mj-long");
+    }
   });
 }
 

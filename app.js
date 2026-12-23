@@ -256,7 +256,7 @@ function gotoBoard(bid, opts = {}) {
   if (!opts.remote) S.followBlockUntil = performance.now() + 1200;
   S.lastBd[S.uid] = S.key;
   const saved = S.views.get(S.key);
-  if (saved) { Object.assign(S.view, saved); dirtyBase = dirtyLive = true; } else fitView();
+  if (saved) { Object.assign(S.view, saved); relayout(); dirtyBase = dirtyLive = true; } else fitView();
   renderBoardName(); renderBoardList(); syncMenu(); renderPageBar(); teachKai();
   setPresence({ bd: bid, pg });
 }
@@ -357,7 +357,8 @@ function stepBoard(d) {
 }
 function renderBoardName() {
   const b = curBoard();
-  $("#boardName").textContent = b ? b.name : "ボード";
+  // バーの中では短く出す（iPad の縦でも、右のボタンまで入るように）
+  $("#boardName").textContent = b ? b.name.replace(/^徹底基礎演習（数学(.+)）$/, "徹底基礎 $1").replace(/^入試演習（.+）$/, "入試演習") : "ボード";
   renderShareBtn();
 }
 function renderBoardList() {
@@ -389,7 +390,7 @@ function renderBoardList() {
   }
   const mk = (label, fn) => { const x = document.createElement("button"); x.textContent = label; x.onclick = () => { closePops(); fn(); }; add.appendChild(x); };
   mk("＋ フリーボード", () => addBoard("free", { name: "フリーボード", bg: "grid" }));
-  for (const t of TEMPLATES) if (S.tplIndex[t.src]) mk("＋ " + t.name, () => addBoard("tpl", { name: t.name, src: t.src }));
+  for (const t of TEMPLATES) if (S.tplIndex[t.src] && !S.boards.some((b) => b.kind === "tpl" && b.src === t.src)) mk("＋ " + t.name, () => addBoard("tpl", { name: t.name, src: t.src }));
   mk("＋ PDF・画像から", () => { pickNoRed = false; $("#file").click(); });
   mk("＋ PDF・画像から（赤字の答えを消す）", () => { pickNoRed = true; $("#file").click(); });
 }
@@ -464,16 +465,8 @@ function hwRender() {
   $("#hwDone").textContent = did ? "やった" : "やった？";
   $("#hwCount").textContent = `${ids.filter((x) => hwState.done[x]).length}/${ids.length}問`;
   $("#kaipanel").hidden = !hwState.open;
+  panelLayout();
   if (hwState.open) renderKaiPanel();
-}
-// 解説パネルを開いたら、紙を左の空いている所に寄せる（閉じたら戻す）
-function kaiShift() {
-  if (hwState.open) {
-    hwState.prevX = S.view.x;
-    const avail = vw - Math.min(Math.max(300, vw * 0.34), 560);
-    if (avail > 200) S.view.x = Math.min(S.view.x, Math.max(8, (avail - W * S.view.s) / 2));
-  } else if (hwState.prevX != null) { S.view.x = hwState.prevX; hwState.prevX = null; }
-  dirtyBase = dirtyLive = true;
 }
 function renderKaiPanel() {
   const k = hwState.kai, tabs = $("#kaiTabs"), body = $("#kaiBody");
@@ -497,7 +490,7 @@ function renderKaiPanel() {
 
 // ---------- 先生の解説パネル（宿題でないとき、先生の画面の右に小さく出し続ける） ----------
 // 今のページの問題ごと・小問（1）（2）…ごとに、答えと解説を出す
-const tk = { open: store.get("teachKai", true), tab: null, sub: 0, src: null, kai: null, shifted: false };
+const tk = { open: store.get("teachKai", true), tab: null, sub: 0, src: null, kai: null };
 async function teachKai() {
   if (HW || S.role !== "teacher") return;
   const b = curBoard(), panel = $("#kaipanel");
@@ -508,7 +501,7 @@ async function teachKai() {
   panel.classList.add("teach");
   panel.hidden = !(show && tk.open);
   $("#kaiOpen").hidden = !(show && !tk.open);
-  teachShift(show && tk.open);
+  panelLayout();
   if (!show || !tk.open) return;
   if (!keys.includes(tk.tab)) { tk.tab = keys[0]; tk.sub = 0; }
   const tabs = $("#kaiTabs"), body = $("#kaiBody");
@@ -541,18 +534,6 @@ async function teachKai() {
   body.scrollTop = 0;
 }
 const hwLabelOf = (k, id) => { const it = k && k.items[id]; return (it ? it.t : id.replace(/^([A-Z])/, "$1 問")).replace(/\s+/g, ""); };
-// パネルが出ているあいだは、紙を左に寄せて問題が隠れないようにする
-function teachShift(on) {
-  if (on === tk.shifted) return;
-  tk.shifted = on;
-  if (on) {
-    tk.prevX = S.view.x;
-    const avail = vw - Math.min(Math.max(240, vw * 0.26), 380);
-    if (avail > 200) S.view.x = Math.min(S.view.x, Math.max(8, (avail - W * S.view.s) / 2));
-  } else if (tk.prevX != null) { S.view.x = tk.prevX; tk.prevX = null; }
-  dirtyBase = dirtyLive = true;
-}
-
 // ---------- 参加者・ボード合わせ・消えるペン・カーソル ----------
 // 授業中の先生（いないときは null）。生徒は授業中だけボードを先生に合わせる。いないときは自由
 function teacherNow() {
@@ -646,18 +627,46 @@ function resize() {
   document.documentElement.style.setProperty("--bar-h", topInset + "px");
   if (!$("#hwbar").hidden) topInset = $("#hwbar").getBoundingClientRect().bottom;
   document.documentElement.style.setProperty("--panel-top", topInset + "px");
-  if (!S.fitted) fitView();
+  if (!S.fitted) fitView(); else panelLayout();
   dirtyBase = dirtyLive = true;
 }
-const baseScale = () => Math.min((vw - 24) / W, 1.6 * (vw / 1100));
+// 紙に使える幅：右に解説パネルが出ているときは、その分を引く（スマホの幅では下に出るので引かない）
+const freeW = () => { const p = $("#kaipanel"); return p.hidden || vw <= 640 ? vw : vw - p.offsetWidth; };
+const scaleFor = (w) => Math.min((w - 24) / W, 1.6 * (w / 1100));
+const baseScale = () => scaleFor(vw);
 function fitView() {
   if (!vw) return;
-  const s = baseScale();
+  const w = freeW(), s = scaleFor(w);
   S.view.s = s;
-  S.view.x = (vw - W * s) / 2;
+  S.view.x = (w - W * s) / 2;
   S.view.y = topInset + 12;
+  S.view.w = w; S.view.t = topInset;
   S.fitted = true;
   dirtyBase = dirtyLive = true;
+}
+// 使える幅が変わったとき（解説パネルの開け閉め・iPad の向き）に、問題のページが隠れないように合わせ直す。
+// 幅いっぱいに出していたら新しい幅いっぱいに、自分で拡大していたら大きさはそのままで横にずらすだけ
+function relayout() {
+  const v = S.view, w = freeW(), old = v.w ?? vw, oldT = v.t ?? topInset;
+  if (!vw || (w === old && topInset === oldT)) return;
+  v.w = w; v.t = topInset;
+  v.y += topInset - oldT;
+  if (w === old || !isDoc(curBoard())) { dirtyBase = dirtyLive = true; return; }
+  const fit = scaleFor(old);
+  if (Math.abs(v.s / fit - 1) < 0.03 && Math.abs(v.x - (old - W * v.s) / 2) < 60) {
+    const s = scaleFor(w);
+    v.y = topInset + (v.y - topInset) * (s / v.s);
+    v.s = s; v.x = (w - W * s) / 2;
+  } else v.x += (w - old) / 2;
+  dirtyBase = dirtyLive = true;
+}
+// 下のページ送り・お知らせ・相手の丸を、解説パネルに重ならない所に置く
+function panelLayout() {
+  const p = $("#kaipanel"), root = document.documentElement.style, bottom = !p.hidden && vw <= 640;
+  root.setProperty("--free-w", freeW() + "px");
+  root.setProperty("--panel-w", vw - freeW() + "px");
+  root.setProperty("--panel-b", (bottom ? p.offsetHeight : 0) + "px");
+  relayout();
 }
 function zoomTo(ns, cx, cy) {
   const v = S.view, b = baseScale();
@@ -821,8 +830,8 @@ function renderShareBtn() {
   const show = S.role === "teacher" && b && b.kind === "tpl";
   btn.hidden = !show;
   btn.classList.toggle("on", shareMode === "a");
-  btn.querySelector("span").textContent = shareMode === "a" ? "解説中" : "解説へ";
-  btn.title = shareMode === "a" ? "画面共有に解答・解説を映しています（押すと問題に戻す）" : "画面共有に解答・解説を映す";
+  btn.querySelector("span").textContent = shareMode === "a" ? "共有：解説" : "共有：問題";
+  btn.title = shareMode === "a" ? "画面共有に解答・解説を映しています（押すと問題に戻す）" : "画面共有に問題を映しています（押すと解答・解説に変える）";
 }
 function toggleShareMode() {
   set(rref("share/mode"), shareMode === "a" ? "q" : "a");
@@ -1783,8 +1792,8 @@ const actions = {
   hwPrev: () => hwGo(hwState.i - 1),
   hwNext: () => hwGo(hwState.i + 1),
   hwDone: () => hwDoneToggle(),
-  hwKai: () => { hwState.open = !hwState.open; if (hwState.open) loadKatex(); kaiShift(); hwRender(); },
-  kaiClose: () => { if (!HW) { tk.open = false; store.set("teachKai", false); teachKai(); return; } hwState.open = false; kaiShift(); hwRender(); },
+  hwKai: () => { hwState.open = !hwState.open; if (hwState.open) loadKatex(); hwRender(); },
+  kaiClose: () => { if (!HW) { tk.open = false; store.set("teachKai", false); teachKai(); return; } hwState.open = false; hwRender(); },
   kaiOpen: () => { tk.open = true; store.set("teachKai", true); teachKai(); },
   prevPage: () => { const p = stepPg(-1); if (p !== null) gotoPage(p); },
   thumbs: () => { closePops(); openThumbs(); },
