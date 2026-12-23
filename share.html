@@ -17,6 +17,7 @@
   #mode.ans { background: #fff1e6; color: var(--ans); }
   .sp { flex: 1; }
   button { font: inherit; border: 1px solid var(--line); background: #fafaf8; border-radius: 9px; padding: 6px 12px; cursor: pointer; white-space: nowrap; }
+  button svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
   button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
   button.ansbtn.on { background: var(--ans); border-color: var(--ans); }
   main { position: fixed; inset: 52px 0 0 0; overflow: auto; display: flex; justify-content: center; align-items: flex-start; padding: 14px; }
@@ -69,8 +70,8 @@
   <div id="page"></div>
   <div id="mode">問題</div>
   <div class="sp"></div>
-  <button id="prev" title="前のページ">◀</button>
-  <button id="next" title="次のページ">▶</button>
+  <button id="prev" title="前のページ" aria-label="前のページ"><svg viewBox="0 0 24 24"><path d="M15.5 4.5L8 12l7.5 7.5"/></svg></button>
+  <button id="next" title="次のページ" aria-label="次のページ"><svg viewBox="0 0 24 24"><path d="M8.5 4.5L16 12l-7.5 7.5"/></svg></button>
   <button id="follow" class="on" title="先生の iPad で見ているページに合わせる">先生に合わせる</button>
   <button id="ansBtn" class="ansbtn" title="問題と解答・解説を切りかえる（先生の iPad の「解説へ」と同じ）">解説へ</button>
   <button id="zoom" title="ページ全体／横いっぱい">横いっぱい</button>

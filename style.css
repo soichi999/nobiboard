@@ -32,9 +32,9 @@ button { font: inherit; color: inherit; }
   width: 40px; height: 40px; border: 0; border-radius: 10px; background: transparent;
   display: grid; place-items: center; cursor: pointer; padding: 0;
 }
-.ib svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ib svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .ib:active { background: #e8e7e2; }
-.ib.on { background: #dfe8ff; color: var(--accent); }
+.ib.on { background: var(--accent); color: #fff; }
 .ib:disabled { opacity: .3; }
 
 .sw { width: 30px; height: 30px; border-radius: 50%; border: 0; margin: 0 2px; cursor: pointer; position: relative; }
@@ -43,8 +43,8 @@ button { font: inherit; color: inherit; }
 .sw.custom input { opacity: 0; position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
 .wd { width: 36px; height: 40px; border: 0; background: transparent; border-radius: 10px; display: grid; place-items: center; cursor: pointer; }
 .wd i { display: block; background: var(--ink); border-radius: 99px; width: 22px; }
-.wd.on { background: #dfe8ff; }
-.wd.on i { background: var(--accent); }
+.wd.on { background: var(--accent); }
+.wd.on i { background: #fff; }
 .em { height: 32px; padding: 0 10px; border: 1px solid var(--line); background: #fff; font-size: 13px; cursor: pointer; margin-left: -1px; }
 .em:first-child, .wd + .em { border-radius: 9px 0 0 9px; margin-left: 6px; }
 .em:last-child { border-radius: 0 9px 9px 0; }
@@ -121,6 +121,7 @@ button { font: inherit; color: inherit; }
 
 @media (max-width: 820px) {
   .ib { width: 36px; height: 36px; }
+  .ib svg { width: 27px; height: 27px; }
   .sw { width: 26px; height: 26px; }
   .wd { width: 30px; }
   #bar { gap: 3px; }
@@ -134,12 +135,15 @@ button { font: inherit; color: inherit; }
   display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px 0 8px; margin-left: 2px;
   border: 0; border-radius: 10px; background: #ecebe6; cursor: pointer; max-width: 260px;
 }
-.board-btn svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.board-btn svg { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .board-btn span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; font-size: 14px; }
 .board-btn:active { background: #dfded8; }
 .ib svg .thick { stroke-width: 3; }
-.ib svg .dot { fill: currentColor; }
-.ib.on svg .dot { fill: #ff2d55; stroke: #ff2d55; }
+.ib svg .fill { fill: currentColor; }
+.ib svg .mark { stroke: #f6aa00; stroke-width: 3.6; }
+.ib.on svg .mark { stroke: #ffe14d; }
+.ib svg .dot { fill: #e60028; stroke: #e60028; }
+.ib.on svg .dot { fill: #fff; stroke: #fff; }
 #boards { width: min(380px, calc(100vw - 16px)); }
 .pop-title { font-size: 12px; color: var(--sub); margin: 6px 2px 4px; }
 .brow { display: flex; align-items: center; gap: 6px; border-radius: 10px; }
@@ -148,7 +152,7 @@ button { font: inherit; color: inherit; }
 .brow.cur .open { background: #dfe8ff; color: var(--accent); font-weight: 600; }
 .brow .open i { font-style: normal; font-size: 11px; color: var(--sub); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; }
 .brow .del { border: 0; background: transparent; width: 36px; height: 36px; border-radius: 9px; color: var(--sub); }
-.brow .del svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.brow .del svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 #boardAdd { display: grid; gap: 6px; }
 #boardAdd button { text-align: left; }
 
@@ -172,7 +176,7 @@ button { font: inherit; color: inherit; }
   #widths { padding-left: 6px; border-left: 1px solid var(--line); }
   .spacer { display: none; }
   .ib { width: 34px; height: 34px; }
-  .ib svg { width: 22px; height: 22px; }
+  .ib svg { width: 27px; height: 27px; }
   .board-btn { height: 34px; padding: 0 8px 0 6px; max-width: 34px; }
   .board-btn span { display: none; }
   .grp + .grp { padding-left: 3px; }
@@ -182,7 +186,7 @@ button { font: inherit; color: inherit; }
 /* 先生だけ：画面共有に解説を映すボタン */
 .share-btn { display: flex; align-items: center; gap: 5px; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: #fff; font-size: 13px; font-weight: 600; cursor: pointer; flex: none; }
 .share-btn[hidden] { display: none; }
-.share-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.share-btn svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .share-btn.on { background: #fff1e6; border-color: #ff4b00; color: #c43a00; }
 
 /* 問題のボードのページ送り（下のまん中） */
@@ -193,7 +197,7 @@ button { font: inherit; color: inherit; }
 
 /* ページ一覧（サムネイル） */
 .pnum { display: flex; align-items: center; gap: 5px; border: 0; background: transparent; padding: 4px 8px; border-radius: 9px; cursor: pointer; }
-.pnum svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.pnum svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; }
 .pnum:active { background: #e8e7e2; }
 .thumb-card { width: min(920px, 100%); height: min(88vh, 100%); background: #fff; border-radius: 18px; box-shadow: 0 10px 40px rgba(0,0,0,.15); display: flex; flex-direction: column; overflow: hidden; }
 .thumb-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--line); }
@@ -285,12 +289,16 @@ button { font: inherit; color: inherit; }
 #kaiOpen[hidden] { display: none; }
 
 /* iPad の縦：道具のバーを右端まで全部入れる */
-@media (min-width: 641px) and (max-width: 900px) {
+@media (min-width: 641px) and (max-width: 1000px) {
   .sw { width: 24px; height: 24px; }
   .ib { width: 34px; }
   .wd { width: 28px; }
   .board-btn { padding: 0 8px 0 6px; }
-  .share-btn { padding: 0 8px; gap: 4px; font-size: 12px; }
+  .share-btn { padding: 0 7px; gap: 3px; font-size: 12px; }
+  .share-btn svg { width: 18px; height: 18px; }
+  .wd i { width: 17px; }
+  .board-btn svg { width: 21px; height: 21px; }
+  .sw { margin: 0 1px; }
 }
 /* スマホ：解説は下半分いっぱい。相手の丸はページ送りの上に出す */
 @media (max-width: 640px) {
@@ -306,10 +314,17 @@ button { font: inherit; color: inherit; }
   .share-btn svg { display: none; }
 }
 /* iPad mini の縦 */
-@media (min-width: 641px) and (max-width: 780px) {
+@media (min-width: 641px) and (max-width: 799px) {
   .sw { width: 22px; height: 22px; }
   .ib { width: 32px; }
   .sw { margin: 0 1px; }
   .wd { width: 26px; }
   .share-btn svg { display: none; }
+}
+/* 画面を2つに分けたときなど、iPad mini より細い幅：ボードの名前は出さずに絵だけにする */
+@media (min-width: 641px) and (max-width: 740px) {
+  .board-btn { padding: 0 6px; }
+  .board-btn span { display: none; }
+  .ib { width: 30px; }
+  .share-btn { padding: 0 6px; }
 }

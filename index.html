@@ -17,43 +17,43 @@
 <header id="bar">
   <div class="grp">
     <button class="ib" data-act="menu" title="メニュー" aria-label="メニュー">
-      <svg viewBox="0 0 24 24"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>
+      <svg viewBox="0 0 24 24"><path d="M3.5 6h17M3.5 12h17M3.5 18h17"/></svg>
     </button>
     <button class="board-btn" data-act="boards" title="ボードの一覧" aria-label="ボードの一覧">
-      <svg viewBox="0 0 24 24"><rect x="3.5" y="4" width="7" height="7" rx="1.5"/><rect x="13.5" y="4" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>
+      <svg viewBox="0 0 24 24"><rect x="3" y="7" width="14" height="14" rx="2.2"/><path d="M7.5 3h11A2.5 2.5 0 0 1 21 5.5v11M6.8 12h6.4M6.8 16h4"/></svg>
       <span id="boardName">ボード</span>
     </button>
   </div>
   <div class="grp">
     <button class="ib" data-act="undo" title="元に戻す（2本指タップ）" aria-label="元に戻す">
-      <svg viewBox="0 0 24 24"><path d="M8.5 13.5L4 9l4.5-4.5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
+      <svg viewBox="0 0 24 24"><path d="M8.3 13.6L3 8.3 8.3 3"/><path d="M3.4 8.3h11a6.2 6.2 0 0 1 0 12.4h-4.6"/></svg>
     </button>
     <button class="ib" data-act="redo" title="やり直す（3本指タップ）" aria-label="やり直す">
-      <svg viewBox="0 0 24 24"><path d="M15.5 13.5L20 9l-4.5-4.5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg>
+      <svg viewBox="0 0 24 24"><path d="M15.7 13.6L21 8.3 15.7 3"/><path d="M20.6 8.3h-11a6.2 6.2 0 0 0 0 12.4h4.6"/></svg>
     </button>
   </div>
   <div class="grp tools">
     <button class="ib tool" data-tool="pen" title="ペン (P)" aria-label="ペン">
-      <svg viewBox="0 0 24 24"><path d="M15.5 4.5l4 4L9 19l-5 1 1-5z"/><path d="M13 7l4 4"/></svg>
+      <svg viewBox="0 0 24 24"><path d="M16.6 2.9l4.5 4.5L8.4 20.1l-5.9 1.4 1.4-5.9z"/><path d="M13.4 6.1l4.5 4.5"/><path d="M3.3 18.1l-.8 3.4 3.4-.8z" class="fill"/></svg>
     </button>
     <button class="ib tool" data-tool="hl" title="蛍光ペン (H)" aria-label="蛍光ペン">
-      <svg viewBox="0 0 24 24"><path d="M14 3.5l6.5 6.5-7 7-6.5-6.5z"/><path d="M7 10.5L4.5 17l2.5 2.5 6.5-2.5"/><path d="M3 21.5h8" class="thick"/></svg>
+      <svg viewBox="0 0 24 24"><path d="M3 21h18" class="mark"/><path d="M7.6 2h8.8v7.6H7.6zM7.6 9.6l1.7 3.6h5.4l1.7-3.6"/><path d="M9.3 13.2v4.2l5.4-2v-2.2z" class="fill"/></svg>
     </button>
     <button class="ib tool" data-tool="eraser" title="消しゴム (E)" aria-label="消しゴム">
-      <svg viewBox="0 0 24 24"><path d="M14.5 4.5l5 5L11 18H7l-3-3a1.4 1.4 0 0 1 0-2z"/><path d="M9.5 9.5l5 5"/><path d="M11 20.5h9"/></svg>
+      <svg viewBox="0 0 24 24"><g transform="translate(12 10.6) rotate(45)"><rect x="-4.6" y="-8.4" width="9.2" height="16.8" rx="2"/><path d="M-4.6 1.4h9.2v5a2 2 0 0 1-2 2h-5.2a2 2 0 0 1-2-2z" class="fill"/></g><path d="M12.5 21.4h8.5"/></svg>
     </button>
     <button class="ib tool" data-tool="lasso" title="なげなわ（囲んで選ぶ） (L)" aria-label="なげなわ">
-      <svg viewBox="0 0 24 24"><ellipse cx="13" cy="9.5" rx="7.5" ry="5.5" stroke-dasharray="2.6 2.4"/><path d="M8 14c-1.6 1.2-2 3.2-.6 4.4 1 .9 2.6.6 3-.6"/></svg>
+      <svg viewBox="0 0 24 24"><ellipse cx="12.4" cy="8.8" rx="9" ry="6.2" stroke-dasharray="2.4 3.68"/><circle cx="6.6" cy="15.6" r="2"/><path d="M6.4 17.7c.2 2-.8 3.4-3 3.9"/></svg>
     </button>
     <button class="ib tool" data-tool="laser" title="消えるペン（書いて少しすると消える） (K)" aria-label="消えるペン">
-      <svg viewBox="0 0 24 24"><rect x="-2.9" y="-6.2" width="5.8" height="12.4" rx="1.7" transform="translate(8 16) rotate(45)"/><path d="M8.6 15.4l-.01.01" class="thick"/><circle cx="17" cy="7" r="1.5" class="dot"/><path d="M17 2v1.7M22 7h-1.7M20.5 3.5l-1.2 1.2M20.5 10.5l-1.2-1.2M13.5 3.5l1.2 1.2"/></svg>
+      <svg viewBox="0 0 24 24"><rect x="-3.3" y="-6.6" width="6.6" height="13.2" rx="2" transform="translate(7.6 16.4) rotate(45)"/><path d="M8.6 15.4l-.01.01" class="thick"/><circle cx="17.2" cy="6.8" r="2.1" class="dot"/><path d="M17.2 1.2v.9M22.8 6.8h-.9M21.2 2.8l-.6.6M21.2 10.8l-.6-.6M13.2 2.8l.6.6"/></svg>
     </button>
   </div>
   <div class="brk"></div>
   <div class="grp" id="colors"></div>
   <div class="grp" id="widths"></div>
   <div class="spacer"></div>
-  <button class="share-btn" id="shareBtn" data-act="shareMode" hidden><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span>共有：問題</span></button>
+  <button class="share-btn" id="shareBtn" data-act="shareMode" hidden><svg viewBox="0 0 24 24"><rect x="2.5" y="3.5" width="19" height="13" rx="2"/><path d="M7.5 20.8h9M12 16.5v4.3"/></svg><span>共有：問題</span></button>
 </header>
 <div id="hwbar" hidden>
   <b id="hwTitle"></b>
