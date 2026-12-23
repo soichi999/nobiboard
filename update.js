@@ -1,7 +1,7 @@
 // 新しい版が公開されたら気づいて読み込み直す（ホーム画面から開いたままの iPad が古い版で動き続けないように）
 // 「いま動いている版」（ブラウザにためてある app.js など）と「公開中の版」の ETag を比べ、違っていたら：
 // 画面に戻ってきたときはすぐ読み込み直し、使っている最中は上に「更新する」ボタンを出す
-const FILES = ["app.js", "index.html", "style.css", "share.js", "share.html"];
+const FILES = ["app.js", "index.html", "style.css", "share.js", "share.html", "laser.js"];
 
 async function stamp(cache) {
   const parts = await Promise.all(FILES.map((f) =>

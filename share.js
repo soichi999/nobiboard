@@ -5,6 +5,7 @@ import { getAuth, signInAnonymously, connectAuthEmulator } from "https://www.gst
 import { getDatabase, connectDatabaseEmulator, ref, onValue, get, set } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { typeset, drawFig } from "./kai.js";
+import { paintLaser, laserAlpha } from "./laser.js";
 
 const params = new URLSearchParams(location.search);
 const hashParams = new URLSearchParams(location.hash.slice(1));
@@ -109,31 +110,14 @@ function drawLasers() {
   const now = performance.now();
   let alive = false;
   if (f) {
-    const { c, k } = f;
-    c.lineCap = "round"; c.lineJoin = "round";
-    const px = 1 / k; // 画面の1px
+    const { c, k } = f, dpr = window.devicePixelRatio || 1;
     for (const L of Object.values(lasers)) {
       if (!L.strokes.length) continue;
-      const age = now - L.last;
-      if (age > 1000) { L.strokes = []; continue; }
+      const alpha = laserAlpha(now - L.last);
+      if (alpha <= 0) { L.strokes = []; continue; }
       alive = true;
-      c.globalAlpha = age < 650 ? 1 : 1 - (age - 650) / 350;
-      if (L.mode !== "dot") for (const pts of L.strokes) {
-        if (!pts.length) continue;
-        curvePath(c, pts, false);
-        c.shadowColor = "rgba(255,0,0,.9)"; c.shadowBlur = 14;
-        c.strokeStyle = "rgba(255,30,30,.35)"; c.lineWidth = 9 * px; c.stroke();
-        c.shadowBlur = 5; c.strokeStyle = "#ff1f1f"; c.lineWidth = 4 * px; c.stroke();
-        c.shadowBlur = 0; c.strokeStyle = "rgba(255,225,225,.9)"; c.lineWidth = 1.2 * px; c.stroke();
-      }
-      const last = L.strokes[L.strokes.length - 1], p = last && last[last.length - 1];
-      if (p && (L.mode === "dot" || age < 150)) {
-        c.shadowColor = "rgba(255,0,0,.95)"; c.shadowBlur = 16;
-        c.fillStyle = "#ff1f1f"; c.beginPath(); c.arc(p[0], p[1], 5.5 * px, 0, Math.PI * 2); c.fill();
-        c.shadowBlur = 0; c.fillStyle = "rgba(255,240,240,.95)"; c.beginPath(); c.arc(p[0], p[1], 2.2 * px, 0, Math.PI * 2); c.fill();
-      }
+      paintLaser(c, L.strokes, { mode: L.mode, px: 1 / k, dpr, alpha });
     }
-    c.globalAlpha = 1;
   }
   if (alive) requestAnimationFrame(drawLasers); else lzAnim = false;
 }

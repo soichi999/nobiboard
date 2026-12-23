@@ -10,6 +10,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { loadKatex, loadKaisetsu, renderItem } from "./kai.js";
+import { paintLaser, laserAlpha } from "./laser.js";
 const FIRESTORE_LITE = "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-lite.js";
 
 // ---------- 定数 ----------
@@ -837,51 +838,12 @@ function toggleShareMode() {
   set(rref("share/mode"), shareMode === "a" ? "q" : "a");
 }
 
-// 消えるペン（GoodNotes のレーザーポインターに合わせる）
-// 「線」：赤く光る線が残り、ペンを離して約1秒で消える。「点」：ペン先に赤く光る点だけ出る
-const LASER_HOLD = 650, LASER_FADE = 350;
-function laserPath(pts) {
-  const path = new Path2D();
-  path.moveTo(pts[0][0], pts[0][1]);
-  if (pts.length === 1) path.lineTo(pts[0][0] + 0.01, pts[0][1]);
-  for (let i = 1; i < pts.length; i++) {
-    if (i < pts.length - 1) path.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2);
-    else path.lineTo(pts[i][0], pts[i][1]);
-  }
-  return path;
-}
-function laserDot(c, p, s) {
-  c.shadowColor = "rgba(255,0,0,.95)"; c.shadowBlur = 18 * dpr;
-  c.fillStyle = "rgba(255,30,30,.55)"; c.beginPath(); c.arc(p[0], p[1], 9 / s, 0, Math.PI * 2); c.fill();
-  c.shadowBlur = 8 * dpr;
-  c.fillStyle = "#ff1f1f"; c.beginPath(); c.arc(p[0], p[1], 5.5 / s, 0, Math.PI * 2); c.fill();
-  c.shadowBlur = 0;
-  c.fillStyle = "rgba(255,240,240,.95)"; c.beginPath(); c.arc(p[0], p[1], 2.2 / s, 0, Math.PI * 2); c.fill();
-}
+// 消えるペン（見た目は laser.js）。書いている間は全部残し、最後に動かしてから約1秒で消える
 function drawLaser(c, L, now, holding) {
   if (!L || !L.strokes.length) return false;
-  const age = holding ? 0 : now - L.last;
-  if (age > LASER_HOLD + LASER_FADE) { L.strokes = []; return false; }
-  const a = age < LASER_HOLD ? 1 : 1 - (age - LASER_HOLD) / LASER_FADE;
-  const s = S.view.s, live = holding || now - L.last < 150;
-  c.save();
-  c.globalAlpha = a; c.lineCap = "round"; c.lineJoin = "round";
-  const lastStroke = L.strokes[L.strokes.length - 1];
-  if (L.mode !== "dot") {
-    for (const pts of L.strokes) {
-      if (!pts.length) continue;
-      const path = laserPath(pts);
-      c.shadowColor = "rgba(255,0,0,.9)"; c.shadowBlur = 16 * dpr;
-      c.strokeStyle = "rgba(255,30,30,.35)"; c.lineWidth = 9 / s; c.stroke(path);
-      c.shadowBlur = 6 * dpr;
-      c.strokeStyle = "#ff1f1f"; c.lineWidth = 4 / s; c.stroke(path);
-      c.shadowBlur = 0;
-      c.strokeStyle = "rgba(255,225,225,.9)"; c.lineWidth = 1.2 / s; c.stroke(path);
-    }
-  }
-  // ペン先の光る点（書いている間・点のとき）
-  if (lastStroke && lastStroke.length && (live || L.mode === "dot")) laserDot(c, lastStroke[lastStroke.length - 1], s);
-  c.restore();
+  const alpha = holding ? 1 : laserAlpha(now - L.last);
+  if (alpha <= 0) { L.strokes = []; return false; }
+  paintLaser(c, L.strokes, { mode: L.mode, px: 1 / S.view.s, dpr, alpha });
   return true;
 }
 
