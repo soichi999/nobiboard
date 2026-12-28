@@ -28,6 +28,8 @@ const TEMPLATES = [
   { src: "3c", name: "徹底基礎演習（数学ⅢC）" },
   // 入試問題の「解答・解説」のページ（問題の次のページ）だけ、赤い解答を消さずに出す。解き方の型の例題・練習の答えは消す
   { src: "ny", name: "入試演習（数学ⅠAⅡBⅢC）", keepRed: (tx) => /第.章問\d+解答・解説/.test(tx) },
+  // 問題だけの PDF（答えは入っていない）。赤い字はないので、消す処理もしない
+  { src: "e2", name: "英語長文（2級レベル）", keepRed: true },
 ];
 // 色覚の違いがあっても見分けやすい配色（カラーユニバーサルデザイン推奨配色をもとに）
 const COLORS = {
@@ -444,6 +446,9 @@ function hwLimitFor(b) {
   if (!b || b.kind !== "tpl" || b.src !== HW.src) return null;
   const set = new Set();
   hwState.kai.pages.forEach((ids, p) => { if (ids.some((id) => HW.ids.includes(id))) set.add(p); });
+  // 1つの長文が2ページにわたる教材は、本文の残りのページも開けるようにする（kaisetsu の with。数学の教材にはない）
+  const w = hwState.kai.with;
+  if (w) for (const p of [...set]) for (const q of w[p] || []) set.add(q);
   return set.size ? set : null;
 }
 function hwPageOK(p) { const L = hwLimit(); return !L || L.has(p); }

@@ -15,6 +15,9 @@
   注意 〜                          … まちがえやすい所
   !fig {"x":[-3,5],"y":[-1,9],"f":["Math.abs(x+1)+Math.abs(x-3)"]}  … グラフ
   それ以外の行                      … ふつうの文（$…$ は数式）
+
+解説/いっしょに開くページ.json があれば、宿題のときにいっしょに開けるページとして入れる
+（例：{"4": [5], "5": [4]}。番号は0から。長文が2ページにわたるとき。なければ何も変わらない）
 """
 import html, json, re, subprocess, sys, unicodedata
 from pathlib import Path
@@ -91,6 +94,8 @@ def main():
     need = sorted({k for p in pages for k in p}, key=lambda k: (k[0], int(k[1:])))
     missing = [k for k in need if k not in items]
     data = {"src": src, "pdf": Path(pdf).name, "pages": pages, "qp": qp, "items": items}
+    link = folder / "解説" / "いっしょに開くページ.json"
+    if link.exists(): data["with"] = json.loads(link.read_text())
     out = ROOT / "kaisetsu" / f"{src}.json"
     out.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
     print(f"{out}: {len(pages)}ページ・解説 {len(items)}問")
