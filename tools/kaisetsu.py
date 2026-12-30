@@ -16,8 +16,9 @@
   !fig {"x":[-3,5],"y":[-1,9],"f":["Math.abs(x+1)+Math.abs(x-3)"]}  … グラフ
   それ以外の行                      … ふつうの文（$…$ は数式）
 
-解説/いっしょに開くページ.json があれば、宿題のときにいっしょに開けるページとして入れる
-（例：{"4": [5], "5": [4]}。番号は0から。長文が2ページにわたるとき。なければ何も変わらない）
+解説/ページ.json があれば、PDF から読み取らずに、そこに書いたページごとの問題番号を使う（表紙や単元の記号がない PDF のとき。なければ何も変わらない）
+  例：{"pages": [["A18","A19"], ["B27"], ["B28"]], "with": {"1": [2], "2": [1]}}
+  with は、宿題のときにいっしょに開けるページ（番号は0から。1つの長文が2ページにわたるとき）
 """
 import html, json, re, subprocess, sys, unicodedata
 from pathlib import Path
@@ -87,15 +88,16 @@ def main():
     src, folder = sys.argv[1], Path(sys.argv[2])
     pdfs = sorted(folder.glob("*.pdf"), key=lambda p: ("追加版" not in p.name, "（" not in p.name))
     pdf = str(sys.argv[3]) if len(sys.argv) > 3 else str(pdfs[0])
-    pages, qp = page_map(pdf)
+    pf = folder / "解説" / "ページ.json"
+    pj = json.loads(pf.read_text()) if pf.exists() else {}
+    pages, qp = (pj["pages"], list(range(len(pj["pages"])))) if "pages" in pj else page_map(pdf)
     items = {}
     for md in sorted((folder / "解説").glob("*.md")):
         items.update(convert(md.stem[0], md.read_text()))
     need = sorted({k for p in pages for k in p}, key=lambda k: (k[0], int(k[1:])))
     missing = [k for k in need if k not in items]
     data = {"src": src, "pdf": Path(pdf).name, "pages": pages, "qp": qp, "items": items}
-    link = folder / "解説" / "いっしょに開くページ.json"
-    if link.exists(): data["with"] = json.loads(link.read_text())
+    if "with" in pj: data["with"] = pj["with"]
     out = ROOT / "kaisetsu" / f"{src}.json"
     out.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
     print(f"{out}: {len(pages)}ページ・解説 {len(items)}問")

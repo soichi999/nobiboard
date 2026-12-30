@@ -140,7 +140,7 @@ boards/{8文字}/      … 前の形（招待コード）のデータ。今は�
 - **規則を開けずに登録する方法**：エミュレーター（下の「手元で試す」）で `uploadTemplate` を実行し、できた `templates/{src}` と `tplIndex/{src}` を JSON で取り出して、`firebase database:set /templates/{src} ファイル.json --project nobinote-58d0c` で入れる（管理者の権限で書くので、`.write` は `"false"` のままでよい）。`e2` はこの方法で用意した。答えのページがない教材は `uploadTemplate("e2", PDF, { answers: false })`。
 
 ## 詳しい解説（画面共有の右側）を作り直すとき
-- 英語長文（e2）は、長文4が2ページにわたるので、`解説/いっしょに開くページ.json` で「宿題のときにいっしょに開けるページ」を決めている（`kaisetsu/e2.json` の `with`）。
+- 英語長文（e2）は表紙も単元の見出しもない（各ページの上は「目安の制限時間」だけ）ので、ページごとの問題番号を `解説/ページ.json` に書いている。長文4は2ページにわたるので、「宿題のときにいっしょに開けるページ」もそこで決めている（`kaisetsu/e2.json` の `with`）。
 - 解説の原稿は教材フォルダの `解説/A.md, B.md, C_1.md …`（例：`~/Desktop/勉強/徹底基礎演習（数学ⅠA）/解説/`）。書き方は `tools/kaisetsu.py` の冒頭。
 - `python3 tools/kaisetsu.py 1a "<教材フォルダ>" "<PDF>"` で `kaisetsu/1a.json` ができる（PDF からページごとの問題番号も読み取る）。`git push` で反映。
 
