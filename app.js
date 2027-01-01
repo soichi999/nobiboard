@@ -30,7 +30,7 @@ const TEMPLATES = [
   { src: "ny", name: "入試演習（数学ⅠAⅡBⅢC）", keepRed: (tx) => /第.章問\d+解答・解説/.test(tx) },
   // 問題だけの PDF（答えは入っていない）。赤い字はないので、消す処理もしない
   { src: "e2", name: "英語長文（2級レベル）", keepRed: true },
-  // ノビノートの模試 kt1〜kt3 の問題冊子。答えはこの公開リポジトリに入れない（解説データも作らない。解説はノビノートで提出したあとに読む）
+  // ノビノートの模試 kt1〜kt3 の問題冊子。答えはこの公開リポジトリに入れない（解説はデータベースの templates/{src}/kai。先生の画面と画面共有ページだけで読む）
   { src: "k1", name: "共通テスト型 数学ⅠA 第1回", keepRed: true },
   { src: "k2", name: "共通テスト型 数学ⅠA 第2回", keepRed: true },
   { src: "k3", name: "共通テスト型 数学ⅠA 第3回", keepRed: true },
@@ -505,7 +505,7 @@ async function teachKai() {
   if (HW || S.role !== "teacher") return;
   const b = curBoard(), panel = $("#kaipanel");
   const src = b && b.kind === "tpl" && S.pg >= 0 ? b.src : null;
-  if (src && tk.src !== src) { tk.src = src; tk.kai = await loadKaisetsu(src); loadKatex(); }
+  if (src && tk.src !== src) { tk.src = src; tk.kai = await loadKaisetsu(src, "", (path) => get(ref(db, path)).then((s) => s.val())); loadKatex(); }
   const keys = src && tk.kai ? (tk.kai.pages[S.pg] || []) : [];
   const show = keys.length > 0;
   panel.classList.add("teach");

@@ -9,7 +9,15 @@ export function loadKatex() {
   document.head.appendChild(js);
 }
 const kaiCache = new Map();
-export function loadKaisetsu(src, base = "") {
+// 共通テスト型（k1〜）の答えと解説は、公開リポジトリに置かずデータベースの templates/{src}/kai（JSON の文字列）に入れてある
+// fromDb を渡すのは、先生の画面と画面共有ページだけ（生徒の画面では読みこまない）
+export const kaiInDb = (src) => /^k\d+$/.test(src);
+export function loadKaisetsu(src, base = "", fromDb = null) {
+  if (kaiInDb(src)) {
+    if (!fromDb) return Promise.resolve(null);
+    if (!kaiCache.has(src)) kaiCache.set(src, fromDb(`templates/${src}/kai`).then((v) => (v ? JSON.parse(v) : null)).catch(() => { kaiCache.delete(src); return null; }));
+    return kaiCache.get(src);
+  }
   if (!kaiCache.has(src)) kaiCache.set(src, fetch(`${base}kaisetsu/${src}.json`, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null));
   return kaiCache.get(src);
 }

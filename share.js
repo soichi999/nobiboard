@@ -4,7 +4,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, signInAnonymously, connectAuthEmulator } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getDatabase, connectDatabaseEmulator, ref, onValue, get, set } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 import { firebaseConfig } from "./firebase-config.js";
-import { typeset, drawFig } from "./kai.js";
+import { typeset, drawFig, loadKaisetsu } from "./kai.js";
 import { paintLaser, laserAlpha } from "./laser.js";
 
 const params = new URLSearchParams(location.search);
@@ -142,11 +142,7 @@ async function urlOf(path) {
 }
 
 // 詳しい解説（kaisetsu/{1a|2b|3c}.json）。ないときは前と同じく解答つきのページ画像を出す
-const kaiCache = new Map();
-function kaiOf(src) {
-  if (!kaiCache.has(src)) kaiCache.set(src, fetch(`kaisetsu/${src}.json`, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null));
-  return kaiCache.get(src);
-}
+const kaiOf = (src) => loadKaisetsu(src, "", (path) => get(ref(db, path)).then((s) => s.val()));
 
 let renderGen = 0;
 async function render() {
